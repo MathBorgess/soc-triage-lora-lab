@@ -13,7 +13,8 @@ estrito, e sustenta um único artigo. Ele tem duas partes, sobre os mesmos dados
 O resultado principal do artigo é a Carga no analista, junto com auditabilidade, supervisão
 humana e governança dos dados na origem. Os malicious perdidos são uma restrição em toda medida.
 A meta de engenharia é rodar o Guardião na máquina monitorada com o E4B, com o E2B como plano B
-de latência.
+de latência. O Gemma 4 26B-A4B, um MoE, é o segundo trilho e roda num Coletor dentro da
+organização ([ADR 0014](docs/adr/0014-moe-26b-a4b-num-coletor.md)).
 
 Use os termos do [GLOSSARY.md](GLOSSARY.md). Antes de mudar dados, contrato, treino, recompensa
 ou runtime do Guardião, leia os ADRs em [docs/adr/](docs/adr/) e o desenho em
@@ -88,7 +89,8 @@ processados.
   e o RL do Guardião. O SFT e o RL do Guardião usam QLoRA, com a base em NF4, e o RL usa o SAPO
   ([ADR 0013](docs/adr/0013-sft-em-qlora-e-referencia-de-fronteira.md)). Os números oficiais
   saem todos da mesma GPU com computação em BF16: a L4, ou a A100 40 GB quando a L4 estiver
-  indisponível ou o modelo não couber. A T4 serve só para
+  indisponível ou o modelo não couber. O 26B-A4B treina na G4 ou na A100 de 80 GB, com os
+  especialistas em BF16. A T4 serve só para
   desenvolvimento, com base em 4 bits e FP16. O Mac roda o Ambiente de treino, as recompensas,
   a avaliação local e os Comparadores locais
   ([ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md)). Mantenha scripts, notebooks e

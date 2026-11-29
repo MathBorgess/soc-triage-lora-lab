@@ -369,7 +369,7 @@ footer a { color: var(--ciano); }
         relatório sai da máquina.
       </p>
       <div class="grid g4">
-        <div class="card"><span class="dot g"></span><h3>Dois modelos, ~4B ativos</h3><p>Gemma 4 E4B, denso, na máquina monitorada. Gemma 4 26B-A4B, um MoE com 8 de 128 especialistas por token. <span class="tag open">Papel do MoE em decisão</span></p></div>
+        <div class="card"><span class="dot g"></span><h3>Dois modelos, ~4B ativos</h3><p>Gemma 4 E4B, denso, na máquina monitorada. Gemma 4 26B-A4B, um MoE com 8 de 128 especialistas por token, num Coletor dentro da organização. Mesma receita nos dois.</p></div>
         <div class="card"><span class="dot r"></span><h3>SFT e depois RL</h3><p>O SFT ensina o formato e o protocolo das ferramentas. O RL ensina <em>quando</em> investigar e quando parar.</p></div>
         <div class="card"><span class="dot a"></span><h3>Ferramentas de SOC</h3><p>Consultas tipadas, como "falhas de login deste IP nos últimos 15 min". Nenhuma muda o sistema.</p></div>
         <div class="card"><span class="dot c"></span><h3>Contexto controlado</h3><p>Um Projetor, escrito em código, decide o que o modelo vê e separa o que é confiável do que veio do atacante.</p></div>
@@ -616,7 +616,7 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
           <h3>Acadêmico</h3>
           <ul>
             <li><strong>Lacuna concreta:</strong> não achamos RL de agente de SOC com ferramentas e com recompensa que pesa o custo de errar e o de investigar.</li>
-            <li><strong>Denso contra MoE:</strong> dois modelos com cerca de 4B ativos e a mesma receita mostram quanto a capacidade total ajuda com o mesmo custo por token.</li>
+            <li><strong>Denso contra MoE:</strong> dois modelos com cerca de 4B ativos e a mesma receita mostram quanto a capacidade total ajuda com o mesmo custo por token. O SAPO foi desenhado para MoE.</li>
             <li><strong>Rigor:</strong> teste com logs reais, split por incidente, matriz de custo pré-registrada, Comparadores com o mesmo custo e contaminação declarada.</li>
             <li><strong>Reprodutível:</strong> código público, e dados e adaptadores públicos conforme a licença de cada Fonte.</li>
           </ul>
@@ -664,10 +664,10 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
         </div>
         <div class="card">
           <span class="dot c"></span>
-          <h3>Em decisão</h3>
+          <h3>Próximo passo</h3>
           <ul>
-            <li>Papel do 26B-A4B: onde roda, em que GPU treina e como fica a base em 4 bits.</li>
-            <li>Quem faz o juiz do ExCyTIn e os moldes de injeção, agora que só o GPT fica na nuvem.</li>
+            <li>Teste de encaixe do 26B-A4B na G4 ou na A100 de 80 GB, com teto de 10 unidades.</li>
+            <li>Medir quanto o adaptador perde no GGUF oficial com QAT, que roda no Coletor.</li>
           </ul>
         </div>
       </div>
@@ -678,11 +678,12 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
           <thead><tr><th>Lugar</th><th>Uso</th></tr></thead>
           <tbody>
             <tr><td>Google Colab, GPU L4</td><td>Números oficiais do E4B: SFT e RL em QLoRA, com computação em BF16. A A100 entra quando a L4 faltar.</td></tr>
-            <tr><td>Google Colab, GPU maior</td><td>Treino do 26B-A4B. A GPU depende de um teste de encaixe. <span class="tag open">Em decisão</span></td></tr>
+            <tr><td>Google Colab, G4 ou A100 de 80 GB</td><td>Treino do 26B-A4B: atenção e MLP denso em NF4, especialistas em BF16 e roteador congelado. Antes, um teste de encaixe.</td></tr>
             <tr><td>Google Colab, GPU T4</td><td>Só desenvolvimento.</td></tr>
+            <tr><td>Coletor na organização</td><td>Inferência do 26B-A4B com o GGUF oficial de 14,4 GB, em 24 GB de RAM ou mais.</td></tr>
             <tr><td>MacBook Pro M1 Max</td><td>QDoRA local, inferência, Ambiente de treino, recompensas e avaliação local.</td></tr>
             <tr><td>Hugging Face</td><td>Datasets e adaptadores públicos, cada Fonte conforme a licença.</td></tr>
-            <tr><td>API da OpenAI</td><td>Só avaliação, com o GPT-6 Sol. Nenhuma saída dele entra no treino.</td></tr>
+            <tr><td>API da OpenAI</td><td>Só avaliação, com o GPT-6 Sol: Referência de fronteira, contraste com log bruto, juiz do ExCyTIn e moldes de injeção. Teto de US$ 100. Nenhuma saída entra no treino.</td></tr>
           </tbody>
         </table>
       </div>

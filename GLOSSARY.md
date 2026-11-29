@@ -92,8 +92,12 @@ Função determinística e somente-leitura que o Guardião pode chamar para cons
 _Avoid_: ação, ferramenta de resposta, consulta livre ao SIEM
 
 **Runtime agêntico**:
-Sistema que roda localmente nas máquinas monitoradas: projeta logs em Recortes, executa o Guardião e suas Ferramentas de leitura e envia os Relatos ao SOC, onde Propostas de contenção aguardam aprovação humana. O Shirudo é a inspiração.
+Sistema que roda localmente nas máquinas monitoradas, ou num Coletor no trilho MoE: projeta logs em Recortes, executa o Guardião e suas Ferramentas de leitura e envia os Relatos ao SOC, onde Propostas de contenção aguardam aprovação humana. O Shirudo é a inspiração.
 _Avoid_: plano de raciocínio, motor fechado
+
+**Coletor**:
+Servidor dentro da organização que roda o Guardião com o Gemma 4 26B-A4B para várias máquinas monitoradas. O log sai da máquina, mas não da organização.
+_Avoid_: servidor central, nuvem, SIEM
 
 **Projetor**:
 Componente determinístico do Runtime agêntico que transforma o log de uma Modalidade num Recorte no mesmo formato usado no treino.
