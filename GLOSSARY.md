@@ -62,12 +62,24 @@ Grau (low, medium ou high) do dano de tratar como hostil um Recorte que se revel
 _Avoid_: confiança, confidence_score
 
 **Relato**:
-Saída do Guardião para um Recorte: a triagem e, quando o Recorte mostra uma fraqueza, uma Hipótese de vulnerabilidade.
+Saída do Guardião para um Recorte: a triagem, a Cadeia de evidências, o Handoff, o Tier sugerido e, quando o Recorte mostra uma fraqueza, uma Hipótese de vulnerabilidade.
 _Avoid_: triage_output, finding, alerta
 
 **Hipótese de vulnerabilidade**:
 Parte do Relato que nomeia a fraqueza (CWE), o componente afetado e a Evidência, quando o Recorte mostra a fraqueza sendo explorada ou exposta, como numa configuração que abre acesso. Mede fraqueza, enquanto o Veredito mede hostilidade. É uma hipótese, não uma confirmação.
 _Avoid_: vulnerabilidade confirmada, bug report, misconfiguration como veredito
+
+**Cadeia de evidências**:
+Parte do Relato com até 6 passos curtos que levam ao Veredito. Cada passo é um fato, uma ausência ou uma inferência e aponta a Evidência ou a chamada de Ferramenta de leitura de onde veio. Código confere cada passo.
+_Avoid_: chain-of-thought, raciocínio livre, reasoning
+
+**Handoff**:
+Parte do Relato escrita para o analista que assume o caso: um resumo, o que já foi verificado, as próximas consultas e, havendo Hipótese de vulnerabilidade, como confirmá-la ou refutá-la. Nunca traz exploit nem código.
+_Avoid_: PoC, playbook, resposta a incidente
+
+**Tier**:
+Nível do SOC que recebe o Relato. O Tier 1 confirma a Fila de confirmação e os Alertas de severidade baixa ou média. O Tier 2 investiga os malicious, as severidades alta e crítica e toda Hipótese de vulnerabilidade. Regras decidem o Tier, e o Guardião só sugere.
+_Avoid_: nível de escalonamento, L1/L2
 
 ## Agente e runtime
 

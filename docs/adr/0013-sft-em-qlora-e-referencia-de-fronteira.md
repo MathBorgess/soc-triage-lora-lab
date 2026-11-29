@@ -78,3 +78,30 @@ Em 29/11/2026, o responsável pelo estudo decidiu três coisas:
 - **Comparação com Khanna et al.** O artigo reporta a acurácia binária no Teste real, juntando
   malicious com suspicious e benign com expected_admin. Ele declara que os dados e a tarefa são
   diferentes dos de Khanna et al.
+
+## Emenda de 29/11/2026: rodada 11
+
+- **Modelo da Referência de fronteira.** É o `gpt-6-sol`, pelo Daybreak, que é o acesso do
+  responsável.
+  - Ele custa US$ 2 por milhão de tokens de entrada, US$ 0,20 com cache e US$ 10 por milhão de
+    saída.
+  - Prompts acima de 272 mil tokens custam o dobro na entrada.
+  - O `reasoning.effort` padrão é `medium`. O valor usado é registrado em `runs/`.
+  - Esses dados foram conferidos na página do modelo em 29/11/2026.
+- **Como a Referência de fronteira roda.** Ela roda dentro do AIDA, com as mesmas 6 Ferramentas
+  de leitura do Guardião.
+- **Orçamento.** O teto é de US$ 75 para o Teste real, com 3 repetições: 166 × 3 alertas, a cerca
+  de US$ 0,10 cada. É uma estimativa, porque os tokens de raciocínio são desconhecidos.
+- **Só o GPT na nuvem.** O responsável decidiu usar apenas o GPT, por ser o mais capaz. O Gemini
+  sai do estudo, e o [ADR 0010](0010-gemini-so-na-avaliacao.md) fica superado.
+- **Reprodução do ALERT-BENCH.**
+  - Três estratégias do artigo são reimplementadas: Direct, ReAct e AIDA.
+  - Elas rodam com o Gemma E4B sem treino e as 6 Ferramentas de leitura, no Teste real.
+  - Self-Refine, CoVe e Self-Consistency ficam de fora, porque foram piores no artigo.
+- **Sem meta de 82,6%.** A acurácia binária e a de 4 classes entram como descrição. Os critérios
+  de sucesso são três:
+  - vencer o Rival;
+  - vencer os Comparadores com o mesmo custo de investigação;
+  - a fração da qualidade da Referência de fronteira que o Guardião alcança.
+- **Ablação.** O Run 3 (BF16) continua, porque é a evidência para a escolha do QLoRA. A frase
+  "não precisamos testar os 4 métodos" se refere a LoRA, QLoRA, DoRA e QDoRA.

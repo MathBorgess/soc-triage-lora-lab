@@ -70,8 +70,11 @@ respostas por prompt, recompensa variada e DAPO:
 | `4bit-vllm` | não iniciou | o vLLM achou 12,9 GB livres; os pesos em BF16 têm ~16 GB | — |
 
 - **vLLM:** na L4, ele não cabe junto do treino. O RL na L4 gera pelo transformers.
-- **`bf16-hf`:** é a montagem mais rápida, com cerca de 28 s por Recorte, e a que serve aos
-  números oficiais. A folga é de ~1,5 GB com respostas curtas.
+- **`bf16-hf`:** é a montagem mais rápida, com cerca de 28 s por Recorte. A folga é de ~1,5 GB
+  com respostas curtas.
+- **`4bit-hf`:** é a montagem dos números oficiais desde 29/11/2026, porque o SFT usa QLoRA e o
+  RL continua na mesma base (emenda 9 do ADR 0005). Os passos medidos aqui usaram DAPO; o RL
+  oficial usa SAPO.
 - **Estabilidade:** não houve NaN, e o gradiente foi real (`grad_norm` de 0,27 a 0,45).
 - **Custo:** a rodada gastou 0,77 unidade. Os testes de 26/11 somaram 9,53 unidades, incluindo
   as falhas de conexão e de disparo já corrigidas no script.

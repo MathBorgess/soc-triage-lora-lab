@@ -45,3 +45,9 @@ pôs no catálogo `falhas_de_login`, `sessoes`, `requisicoes_do_cliente`, `bloqu
 do responsável. O Contexto de sudo continua escrito pelo Projetor. `arvore_de_processos` (9) e
 `conexoes_do_processo` (0) também ficam fora.
 
+## Emenda de 29/11/2026: alvos da Cadeia de evidências e do Handoff
+
+Os alvos de SFT da Cadeia de evidências e do Handoff (emenda de 29/11 do
+[ADR 0001](0001-guardiao-contrato-v2-sobre-recortes.md)) são montados por regras a partir de cada
+Trajetória derivada: as linhas de Contexto, as chamadas e a Evidência. Nenhum modelo professor
+escreve esses campos. O RL melhora a cadeia e o handoff depois do SFT.

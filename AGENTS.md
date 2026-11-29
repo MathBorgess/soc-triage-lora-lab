@@ -82,10 +82,13 @@ processados.
 ## Hardware e stack
 
 - MacBook Pro M1 Max com 32 GB de memória unificada. Use `uv`. O Mac roda MLX LM para
-  smoke tests e inferência local, com pico de RAM abaixo de aproximadamente 24 GB.
+  smoke tests, inferência local e SFT local em QDoRA, com pico de RAM abaixo de
+  aproximadamente 24 GB. O QDoRA do Mac não entra nas tabelas do artigo.
 - Todo o treino roda no Google Colab AI Pro, com TRL, PEFT e vLLM: a matriz de ablação e o SFT
-  e o RL do Guardião. Os números oficiais saem todos da mesma GPU com BF16: a L4, ou a A100
-  40 GB quando a L4 estiver indisponível ou o modelo não couber. A T4 serve só para
+  e o RL do Guardião. O SFT e o RL do Guardião usam QLoRA, com a base em NF4, e o RL usa o SAPO
+  ([ADR 0013](docs/adr/0013-sft-em-qlora-e-referencia-de-fronteira.md)). Os números oficiais
+  saem todos da mesma GPU com computação em BF16: a L4, ou a A100 40 GB quando a L4 estiver
+  indisponível ou o modelo não couber. A T4 serve só para
   desenvolvimento, com base em 4 bits e FP16. O Mac roda o Ambiente de treino, as recompensas,
   a avaliação local e os Comparadores locais
   ([ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md)). Mantenha scripts, notebooks e
@@ -94,9 +97,10 @@ processados.
 - Datasets e adaptadores ficam em repositórios públicos no Hugging Face Hub. Cada Fonte só
   entra no que é publicado se a licença permitir
   ([ADR 0011](docs/adr/0011-hugging-face-publico-por-licenca.md)). O token fica só no Mac.
-- O Gemini entra só na avaliação, pela Gemini API paga com os créditos do AI Pro. Ele nunca
+- O GPT-6 Sol, pelo Daybreak, entra só na avaliação, como Referência de fronteira. Ele nunca
   gera rótulos, Trajetórias, recompensas nem dados de treino
-  ([ADR 0010](docs/adr/0010-gemini-so-na-avaliacao.md)).
+  ([ADR 0013](docs/adr/0013-sft-em-qlora-e-referencia-de-fronteira.md)). O Gemini saiu do
+  estudo. O gasto com a API exige aprovação do responsável.
 - Mantenha logs reais confidenciais, credenciais, pesos, adaptadores, arquivos
   `.safetensors`, `.gguf` e dumps grandes fora do Git. A chave de assinatura da Liberação e
   os dados do Estudo com analistas também ficam fora do Git e do wiki.
@@ -111,7 +115,8 @@ processados.
   Registre como respostas inválidas entram nas métricas de triagem antes de comparar rodadas.
 - **Rival e Comparadores.** No Teste real, o Guardião precisa superar o Rival: Macro-F1 maior,
   FPR igual ou menor e não mais malicious perdidos. Com o mesmo custo de investigação, o
-  Guardião treinado por RL precisa superar os Comparadores do ADR 0005.
+  Guardião treinado por RL precisa superar os Comparadores do ADR 0005. O artigo reporta a
+  fração da qualidade da Referência de fronteira que o Guardião alcança.
 - **Carga no analista, auditabilidade e governança** com as métricas da seção "Métricas" do
   desenho do runtime. Afirme carga cognitiva só com o Estudo com analistas aprovado pelo CEP
   ([ADR 0006](docs/adr/0006-nenhum-relato-fecha-sozinho.md)).
