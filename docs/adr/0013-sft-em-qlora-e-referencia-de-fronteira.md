@@ -105,3 +105,12 @@ Em 29/11/2026, o responsável pelo estudo decidiu três coisas:
   - a fração da qualidade da Referência de fronteira que o Guardião alcança.
 - **Ablação.** O Run 3 (BF16) continua, porque é a evidência para a escolha do QLoRA. A frase
   "não precisamos testar os 4 métodos" se refere a LoRA, QLoRA, DoRA e QDoRA.
+
+## Emenda de 29/11/2026: rodada 12
+
+O GPT-6 Sol assume os três usos de nuvem do antigo [ADR 0010](0010-gemini-so-na-avaliacao.md):
+- ler o log bruto numa amostra de 50 Recortes do Teste real, como contraste de governança;
+- ser o juiz do ExCyTIn-Bench;
+- propor moldes de injeção para a Suíte adversarial, que o responsável revisa.
+
+Esses usos têm um teto extra de US$ 25, além dos US$ 75 do Teste real. Nada disso entra no treino.

@@ -6,7 +6,7 @@ status: superseded
 
 > **Superado em 29/11/2026.** O responsável decidiu usar apenas o GPT-6 Sol, pelo Daybreak, na
 > avaliação de nuvem ([emenda de 29/11 do ADR 0013](0013-sft-em-qlora-e-referencia-de-fronteira.md)).
-> Os usos 2 e 3 abaixo, o juiz do ExCyTIn e os moldes de injeção, serão decididos na rodada 12.
+> Os três usos abaixo passam ao GPT-6 Sol, com teto extra de US$ 25 (emenda da rodada 12 do ADR 0013).
 > A proibição de usar saída de modelo de nuvem no treino continua valendo.
 
 Em 26/11/2026, o responsável liberou o Gemini e os créditos de Google Cloud do AI Pro, com os
