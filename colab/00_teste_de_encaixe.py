@@ -1,6 +1,6 @@
 """Teste de encaixe do Guardião numa GPU do Colab.
 
-Mede se o Gemma 4 E4B cabe na GPU durante alguns passos de RL com DAPO, em quatro montagens:
+Mede se o Gemma 4 cabe na GPU durante alguns passos de RL, em quatro montagens:
 
 - ``bf16-vllm``: treino em 16 bits e geração com vLLM na mesma GPU (modo colocate);
 - ``4bit-vllm``: treino com a base em 4 bits (NF4) e geração com vLLM;
@@ -9,6 +9,11 @@ Mede se o Gemma 4 E4B cabe na GPU durante alguns passos de RL com DAPO, em quatr
 
 ``--precisao fp16`` serve às GPUs sem BF16, como a T4. Antes do treino, o script gera uma
 resposta gulosa para conferir se a precisão escolhida não estraga a saída do modelo.
+
+``--modelo 26b-a4b`` testa o MoE (ADR 0014): o NF4 só alcança as camadas lineares, então os
+especialistas fundidos ficam em BF16, e o roteador fica fora da quantização e congelado. O LoRA
+entra nos especialistas pelo ``target_parameters`` do PEFT. ``--loss sapo`` com ``--mini-lotes 4``
+reproduz o SAPO do ADR 0005: cada geração alimenta 4 atualizações.
 
 Não há ferramentas nem recompensa real: a recompensa só vale 1 quando a resposta é JSON válido.
 O objetivo é medir memória, tempo e tokens, não aprender. Rode cada montagem num processo
@@ -29,8 +34,12 @@ import traceback
 from importlib import metadata
 from pathlib import Path
 
-MODELO = "google/gemma-4-E4B-it"
-REVISAO = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
+MODELOS = {
+    "e4b": ("google/gemma-4-E4B-it", "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"),
+    "26b-a4b": ("google/gemma-4-26B-A4B-it", "4d7ae4984b7db7de8f8457170b3f1a419ee76d52"),
+}
+PARAMETROS_DOS_ESPECIALISTAS = ("experts.gate_up_proj", "experts.down_proj")
+FORA_DO_NF4_NO_MOE = ("router", "lm_head")
 SUFIXOS_LORA = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
 FORA_DO_LORA = ("vision", "audio", "embed")
 PACOTES = ("torch", "transformers", "trl", "peft", "vllm", "accelerate", "datasets", "bitsandbytes")
@@ -169,12 +178,14 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
     from trl import GRPOConfig, GRPOTrainer
 
-    relatorio.update({"modelo": MODELO, "revisao": REVISAO})
+    modelo_id, revisao = MODELOS[args.modelo]
+    e_moe = args.modelo == "26b-a4b"
+    relatorio.update({"modelo": modelo_id, "revisao": revisao})
     relatorio["gpu"] = torch.cuda.get_device_name(0)
 
     linhas = [json.loads(x) for x in Path(args.dados).read_text().splitlines() if x.strip()]
     dados = Dataset.from_list([{"prompt": linha["prompt"]} for linha in linhas])
-    tokenizer = AutoTokenizer.from_pretrained(MODELO, revision=REVISAO)
+    tokenizer = AutoTokenizer.from_pretrained(modelo_id, revision=revisao)
     tamanhos = [
         len(
             tokenizer.apply_chat_template(
@@ -192,16 +203,20 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
     dtype = torch.bfloat16 if args.precisao == "bf16" else torch.float16
     relatorio["precisao"] = args.precisao
     relatorio["gpu_suporta_bf16"] = torch.cuda.is_bf16_supported(including_emulation=False)
-    kwargs: dict = {"revision": REVISAO, "dtype": dtype}
+    kwargs: dict = {"revision": revisao, "dtype": dtype}
+    if args.experts_impl:
+        kwargs["experts_implementation"] = args.experts_impl
     if args.modo.startswith("4bit"):
         kwargs["quantization_config"] = BitsAndBytesConfig(
             load_in_4bit=True,
             bnb_4bit_quant_type="nf4",
             bnb_4bit_compute_dtype=dtype,
             bnb_4bit_use_double_quant=True,
+            # No MoE, a lista substitui a padrão; por isso o lm_head entra nela.
+            llm_int8_skip_modules=list(FORA_DO_NF4_NO_MOE) if e_moe else None,
         )
     inicio = time.monotonic()
-    modelo = AutoModelForCausalLM.from_pretrained(MODELO, **kwargs)
+    modelo = AutoModelForCausalLM.from_pretrained(modelo_id, **kwargs)
     relatorio["classe_do_modelo"] = type(modelo).__name__
     relatorio["parametros_bilhoes"] = round(sum(p.numel() for p in modelo.parameters()) / 1e9, 3)
     relatorio["segundos_para_carregar"] = round(time.monotonic() - inicio, 1)
@@ -210,8 +225,15 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
 
     alvos = alvos_lora(modelo)
     relatorio["modulos_lora"] = len(alvos)
+    alvos_de_parametro = list(PARAMETROS_DOS_ESPECIALISTAS) if e_moe else None
+    relatorio["parametros_lora"] = alvos_de_parametro
     peft_config = LoraConfig(
-        r=16, lora_alpha=32, lora_dropout=0.05, target_modules=alvos, task_type="CAUSAL_LM"
+        r=16,
+        lora_alpha=32,
+        lora_dropout=0.05,
+        target_modules=alvos,
+        target_parameters=alvos_de_parametro,
+        task_type="CAUSAL_LM",
     )
 
     usa_vllm = args.modo.endswith("vllm")
@@ -220,6 +242,8 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
         max_steps=args.passos,
         per_device_train_batch_size=2,
         gradient_accumulation_steps=4 * args.prompts_por_passo,
+        # Cada geração alimenta --mini-lotes atualizações, como no SAPO (ADR 0005, emenda 8).
+        steps_per_generation=4 * args.prompts_por_passo * args.mini_lotes,
         num_generations=8,
         max_completion_length=args.max_completion,
         learning_rate=1e-5,
@@ -233,8 +257,10 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
         report_to="none",
         save_strategy="no",
         seed=42,
-        loss_type="dapo",
+        loss_type=args.loss,
         epsilon_high=0.28,
+        sapo_temperature_pos=1.0,
+        sapo_temperature_neg=1.05,
         mask_truncated_completions=True,
         beta=0.0,
         chat_template_kwargs={"enable_thinking": False},
@@ -260,10 +286,18 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
             parametro.data = parametro.data.float()
     relatorio["dtype_treinaveis_depois"] = contar_dtypes(trainer.model, so_treinaveis=True)
     relatorio["dtype_todos"] = contar_dtypes(trainer.model, so_treinaveis=False)
+    relatorio["treinaveis_milhoes"] = round(
+        sum(p.numel() for p in trainer.model.parameters() if p.requires_grad) / 1e6, 2
+    )
+    relatorio["roteador_treinavel"] = any(
+        p.requires_grad for n, p in trainer.model.named_parameters() if ".router." in n
+    )
     trainer.train()
     relatorio["segundos_de_treino"] = round(time.monotonic() - inicio, 1)
     relatorio["passos"] = args.passos
     relatorio["prompts_por_passo"] = args.prompts_por_passo
+    relatorio["mini_lotes"] = args.mini_lotes
+    relatorio["loss"] = args.loss
     relatorio["recompensa"] = args.recompensa
     relatorio["log"] = trainer.state.log_history
     relatorio["nan_no_log"] = any(
@@ -287,6 +321,10 @@ def main() -> None:
     parser.add_argument("--vllm-mem", type=float, default=0.3)
     parser.add_argument("--recompensa", choices=("json", "variada"), default="variada")
     parser.add_argument("--prompts-por-passo", type=int, default=1)
+    parser.add_argument("--modelo", choices=tuple(MODELOS), default="e4b")
+    parser.add_argument("--loss", choices=("sapo", "dapo"), default="sapo")
+    parser.add_argument("--mini-lotes", type=int, default=1, help="atualizações por geração")
+    parser.add_argument("--experts-impl", default=None, help="implementação dos especialistas")
     args = parser.parse_args()
 
     amostrador = AmostradorDeMemoria()
