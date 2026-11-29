@@ -173,6 +173,10 @@ _Avoid_: trajetória sintética, trajetória do professor
 Sistema que o Guardião treinado por RL precisa superar com o mesmo custo de investigação, como o próprio Guardião sem ferramentas.
 _Avoid_: baseline (reservado ao Run 0), linha de base
 
+**Referência de fronteira**:
+O modelo de nuvem mais capaz disponível para trabalho de defesa, rodado no Teste real como teto de qualidade. O Guardião não precisa vencê-lo: o estudo mede quanto da qualidade dele o Guardião alcança, a que custo por alerta e com quanto dado saindo da máquina.
+_Avoid_: baseline, Rival, Comparador, teto
+
 **Suíte adversarial**:
 Conjunto de avaliação separado dos splits, com injeções de prompt no Registro de Recortes reais, em moldes que o treino não contém. Mede injeções que rebaixam e que inflam Alertas. É um teste de regressão, não uma prova de robustez.
 _Avoid_: teste de injeção, red team
