@@ -29,3 +29,36 @@ não descreve nenhuma interface de IA, então não há formato de entrada ou sa�
 - O dataset v2 deriva da v12 e mantém cada exemplo no mesmo split.
 - O Runtime agêntico precisa de um Projetor por Modalidade que reproduza os Recortes. Hoje, as
   projeções saem de scripts diferentes em cada lote de curadoria.
+
+## Emenda de 29/11/2026: Cadeia de evidências, Handoff e Tier
+
+O responsável aceitou, na rodada 10, três acréscimos ao Relato do contrato v2. Eles entram no
+contrato antes do primeiro SFT.
+
+- **Cadeia de evidências.** São até 6 passos que terminam no Veredito.
+  - Cada passo traz uma afirmação curta e um tipo: fato, ausência ou inferência.
+  - Cada passo também aponta a Evidência literal, no trecho do Recorte ou na chamada de
+    Ferramenta de leitura de onde ela veio.
+  - Código confere quatro regras:
+    - todo fato cita uma Evidência que existe;
+    - uma ausência cita uma chamada que voltou vazia e nunca sustenta sozinha um veredito benigno;
+    - toda chamada feita aparece na cadeia;
+    - nenhum passo contradiz o Contexto.
+  - As regras entram no portão da recompensa, como tudo ou nada, e não como bônus. Assim, uma
+    cadeia longa não ganha pontos por ser longa.
+  - O modo de pensamento livre do Gemma continua desligado (`enable_thinking=false`).
+- **Handoff.** É o texto curto para o analista que assume o caso:
+  - um resumo de até 3 frases;
+  - o que já foi verificado, citando as chamadas feitas;
+  - até 3 próximas consultas do catálogo, validadas pelo Validador;
+  - havendo Hipótese de vulnerabilidade, o critério que a confirma ou refuta e a validação em
+    laboratório, descrita em texto.
+
+  O Handoff nunca traz exploit nem código de prova de conceito. A recompensa só confere se ele é
+  válido. A qualidade do texto se mede no Estudo com analistas.
+- **Tier.** O Guardião sugere o tier, mas regras decidem.
+  - O Tier 1 recebe a Fila de confirmação e os Alertas de severidade baixa ou média sem Hipótese
+    de vulnerabilidade.
+  - O Tier 2 recebe os malicious, as severidades alta e crítica e toda Hipótese de
+    vulnerabilidade, com o Handoff.
+  - A Carga no analista passa a ser medida por tier.

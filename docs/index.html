@@ -4,71 +4,56 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guardião · SOC Triage Lab</title>
-<meta name="description" content="Um modelo pequeno que tria alertas de SOC na própria máquina, consulta logs com ferramentas que só leem e entrega ao analista um relatório verificável. Projeto de pesquisa aberto.">
+<meta name="description" content="Modelos pequenos que triam alertas de SOC perto dos dados, consultam logs com ferramentas que só leem e entregam ao analista um relatório verificável. Projeto de pesquisa aberto.">
 <meta property="og:title" content="Guardião · SOC Triage Lab">
-<meta property="og:description" content="Triagem de alertas de SOC com um modelo pequeno e local, treinado por SFT e RL, com ferramentas de leitura e evidência verificável.">
+<meta property="og:description" content="Triagem de alertas de SOC com Gemma 4 treinado por SFT e RL, ferramentas de leitura e evidência verificável.">
 <meta property="og:type" content="website">
+<meta name="theme-color" content="#061A31">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
+/* Identidade visual MathAI: Inter, paleta de seis cores e gradiente roxo → azul → ciano usado
+   como cor plana (Fita Plana). A receita CSS do gradiente é uma recriação local, não um token. */
 :root {
-  --bg: #f6f5f1;
-  --surface: #ffffff;
-  --surface-2: #efede6;
-  --ink: #16181d;
-  --muted: #5a606c;
-  --line: #dcd9cf;
-  --accent: #0b6e5f;
-  --accent-ink: #ffffff;
-  --accent-soft: #e2f0ec;
-  --warn: #8a5300;
-  --warn-soft: #faefd9;
-  --danger: #a3262a;
-  --danger-soft: #f8e3e2;
-  --info: #2c4f9e;
-  --info-soft: #e5ebf8;
-  --shadow: 0 1px 2px rgba(20, 20, 20, .06), 0 4px 16px rgba(20, 20, 20, .05);
+  --roxo: #8738F5;
+  --azul: #1261FF;
+  --ciano: #16C7EC;
+  --marinho: #061A31;
+  --cinza: #EAE8F1;
+  --branco: #FFFFFF;
+  --grad: linear-gradient(90deg, var(--roxo), var(--azul) 55%, var(--ciano));
+
+  --bg: var(--branco);
+  --surface: var(--cinza);
+  --surface-2: #F5F4F9;
+  --ink: var(--marinho);
+  --muted: #3D4B62;
+  --line: #D5D2E1;
+  --link: var(--azul);
+  --on-accent: var(--branco);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1114;
-    --surface: #171a1f;
-    --surface-2: #1f2329;
-    --ink: #e9e7e2;
-    --muted: #a3a8b2;
-    --line: #2b3038;
-    --accent: #4cc3a8;
-    --accent-ink: #0b1512;
-    --accent-soft: #12302a;
-    --warn: #e7ad55;
-    --warn-soft: #33270f;
-    --danger: #f07c75;
-    --danger-soft: #3a1817;
-    --info: #8fb0f2;
-    --info-soft: #18233b;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 16px rgba(0, 0, 0, .3);
+    --bg: var(--marinho);
+    --surface: #0D2746;
+    --surface-2: #11304F;
+    --ink: var(--branco);
+    --muted: #B7C2D5;
+    --line: #1E3C5F;
+    --link: var(--ciano);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0f1114;
-  --surface: #171a1f;
-  --surface-2: #1f2329;
-  --ink: #e9e7e2;
-  --muted: #a3a8b2;
-  --line: #2b3038;
-  --accent: #4cc3a8;
-  --accent-ink: #0b1512;
-  --accent-soft: #12302a;
-  --warn: #e7ad55;
-  --warn-soft: #33270f;
-  --danger: #f07c75;
-  --danger-soft: #3a1817;
-  --info: #8fb0f2;
-  --info-soft: #18233b;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 16px rgba(0, 0, 0, .3);
+  --bg: var(--marinho);
+  --surface: #0D2746;
+  --surface-2: #11304F;
+  --ink: var(--branco);
+  --muted: #B7C2D5;
+  --line: #1E3C5F;
+  --link: var(--ciano);
   color-scheme: dark;
 }
 
@@ -78,240 +63,190 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 400 17px/1.62 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 400 17px/1.65 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   overflow-x: hidden;
 }
-a { color: var(--accent); text-underline-offset: 3px; }
+a { color: var(--link); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
-code, .mono {
-  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: .86em;
-}
-code {
-  background: var(--surface-2);
-  padding: .1em .35em;
-  border-radius: 4px;
-  overflow-wrap: anywhere;
-}
-h1, h2, h3 { line-height: 1.2; letter-spacing: -.01em; }
-h2 { font-size: clamp(1.5rem, 3.2vw, 2rem); margin: 0 0 .4rem; }
-h3 { font-size: 1.12rem; margin: 1.8rem 0 .5rem; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86em; }
+code { background: var(--surface-2); padding: .1em .35em; border-radius: 5px; overflow-wrap: anywhere; }
+h1, h2, h3 { line-height: 1.18; letter-spacing: -.015em; }
+h2 { font-size: clamp(1.6rem, 3.4vw, 2.2rem); font-weight: 700; margin: 0 0 .5rem; }
+h3 { font-size: 1.1rem; font-weight: 600; margin: 1.9rem 0 .5rem; }
 p { margin: .7rem 0; }
 ul, ol { padding-left: 1.25rem; }
 li { margin: .3rem 0; }
 strong { font-weight: 600; }
 
-.wrap { width: 100%; max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+.wrap { width: 100%; max-width: 1100px; margin: 0 auto; padding: 0 16px; }
 .prose { max-width: 760px; }
 
 /* Topo */
-.topbar {
-  position: sticky; top: 0; z-index: 10;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--line);
-}
-.topbar .wrap { display: flex; align-items: center; gap: 12px; min-height: 52px; }
-.brand { font-weight: 600; white-space: nowrap; color: var(--ink); text-decoration: none; }
-.brand span { color: var(--accent); }
-.toc {
-  display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
-  margin-left: auto; min-width: 0;
-}
+.topbar { position: sticky; top: 0; z-index: 10; background: var(--marinho); color: var(--branco); }
+.topbar::after { content: ""; display: block; height: 3px; background: var(--grad); }
+.topbar .wrap { display: flex; align-items: center; gap: 12px; min-height: 54px; }
+.brand { font-weight: 700; white-space: nowrap; color: var(--branco); text-decoration: none; }
+.brand span { color: var(--ciano); }
+.toc { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; margin-left: auto; min-width: 0; }
 .toc::-webkit-scrollbar { display: none; }
-.toc a {
-  color: var(--muted); text-decoration: none; font-size: .86rem;
-  padding: 6px 9px; border-radius: 6px; white-space: nowrap;
-}
-.toc a:hover { color: var(--ink); background: var(--surface-2); }
+.toc a { color: #C9D3E3; text-decoration: none; font-size: .87rem; font-weight: 500; padding: 6px 10px; border-radius: 999px; white-space: nowrap; }
+.toc a:hover { color: var(--branco); background: rgba(255, 255, 255, .1); }
 .theme-btn {
-  flex: none; border: 1px solid var(--line); background: var(--surface);
-  color: var(--ink); border-radius: 8px; width: 34px; height: 34px;
-  display: grid; place-items: center; cursor: pointer;
+  flex: none; border: 1px solid rgba(255, 255, 255, .25); background: transparent; color: var(--branco);
+  border-radius: 999px; width: 34px; height: 34px; display: grid; place-items: center; cursor: pointer;
 }
 .theme-btn svg { width: 16px; height: 16px; }
 
-/* Abertura */
-.hero { padding: 56px 0 28px; }
-.eyebrow {
-  font: 500 .8rem/1.2 "IBM Plex Mono", monospace; text-transform: uppercase;
-  letter-spacing: .08em; color: var(--accent); margin: 0 0 14px;
-}
-.hero h1 { font-size: clamp(2rem, 5.4vw, 3.3rem); margin: 0 0 18px; max-width: 900px; font-weight: 700; }
-.hero h1 em { font-style: normal; color: var(--accent); }
-.lead { font-size: clamp(1.05rem, 2.2vw, 1.22rem); color: var(--muted); max-width: 760px; }
-.lead strong { color: var(--ink); }
-.cta { display: flex; flex-wrap: wrap; gap: 10px; margin: 24px 0 0; }
+/* Capa */
+.hero { background: var(--marinho); color: var(--branco); overflow: hidden; }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .9fr); gap: 32px; align-items: center; padding-top: 56px; padding-bottom: 40px; }
+.eyebrow { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ciano); margin: 0 0 16px; }
+.eyebrow::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--ciano); }
+.hero h1 { font-size: clamp(2.05rem, 5.2vw, 3.4rem); font-weight: 800; margin: 0 0 18px; }
+.hero h1 .hl { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lead { font-size: clamp(1.05rem, 2.1vw, 1.2rem); color: #D3DCEA; max-width: 640px; }
+.lead strong { color: var(--branco); }
+.cta { display: flex; flex-wrap: wrap; gap: 10px; margin: 26px 0 0; }
 .btn {
-  display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
-  padding: 10px 16px; border-radius: 8px; font-weight: 500; font-size: .95rem;
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font-weight: 600; font-size: .95rem;
+  padding: 11px 18px; border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, .35); color: var(--branco);
 }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.btn:hover { text-decoration: none; filter: brightness(1.05); }
+.btn.primary { background: var(--roxo); border-color: var(--roxo); }
+.btn:hover { text-decoration: none; background-color: rgba(255, 255, 255, .08); }
+.btn.primary:hover { background: #7a2ee6; }
+.ribbon { width: 100%; max-width: 460px; justify-self: center; }
+.ribbon text { font: 600 15px "Inter", sans-serif; fill: var(--branco); }
+.ribbon .sub { font-weight: 400; font-size: 12px; fill: #AFC0D8; }
 
 .status {
-  margin: 28px 0 0; padding: 14px 16px; border-radius: 10px;
-  background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
-  max-width: 760px; font-size: .95rem;
+  margin: 0; padding: 14px 18px; border-radius: 16px; background: rgba(255, 255, 255, .06);
+  border: 1.5px solid var(--ciano); font-size: .95rem; color: #D3DCEA;
 }
-.status strong { color: var(--warn); }
-
-.stats {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 32px 0 0;
-}
-.stat {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-  padding: 16px; box-shadow: var(--shadow);
-}
-.stat b { display: block; font-size: 1.6rem; line-height: 1.1; font-weight: 700; }
-.stat span { display: block; color: var(--muted); font-size: .88rem; margin-top: 6px; }
+.status strong { color: var(--ciano); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border-top: 1px solid rgba(255, 255, 255, .14); }
+.stat { padding: 20px 16px 26px 0; }
+.stat b { display: block; font-size: 1.75rem; line-height: 1.1; font-weight: 800; }
+.stat b::after { content: ""; display: block; width: 36px; height: 4px; border-radius: 4px; background: var(--grad); margin-top: 10px; }
+.stat span { display: block; color: #AFC0D8; font-size: .88rem; margin-top: 10px; }
+.hero-foot { padding-bottom: 8px; }
+.hero-foot .wrap { display: block; padding-top: 0; padding-bottom: 0; }
 
 /* Seções */
-section { padding: 52px 0; border-top: 1px solid var(--line); scroll-margin-top: 56px; }
-.kicker {
-  font: 500 .78rem/1.2 "IBM Plex Mono", monospace; color: var(--muted);
-  text-transform: uppercase; letter-spacing: .08em; margin: 0 0 8px;
-}
+section { padding: 60px 0; scroll-margin-top: 58px; }
+section + section { border-top: 1px solid var(--line); }
+.kicker { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+.kicker b { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--roxo); color: var(--branco); font-size: .85rem; letter-spacing: 0; }
 .sub { color: var(--muted); max-width: 760px; margin-top: 0; }
 
-.grid { display: grid; gap: 14px; margin-top: 22px; }
-.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid { display: grid; gap: 14px; margin-top: 24px; }
 .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.card {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
-  padding: 18px; box-shadow: var(--shadow); min-width: 0;
-}
-.card h3 { margin: 0 0 6px; font-size: 1.02rem; }
+.card { background: var(--surface); border-radius: 18px; padding: 20px; min-width: 0; }
+.card h3 { margin: 0 0 6px; font-size: 1.04rem; }
 .card p { margin: .4rem 0 0; color: var(--muted); font-size: .95rem; }
-.card .num { font: 500 .78rem "IBM Plex Mono", monospace; color: var(--accent); }
+.card ul { margin: .5rem 0 0; color: var(--muted); font-size: .95rem; }
+.card ul strong { color: var(--ink); }
+.dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-bottom: 10px; }
+.dot.r { background: var(--roxo); } .dot.a { background: var(--azul); } .dot.c { background: var(--ciano); }
+.dot.g { background: var(--grad); }
+.shape-sq { display: inline-block; width: 14px; height: 14px; border-radius: 4px; background: var(--azul); margin-bottom: 10px; }
 
-.callout {
-  border-left: 3px solid var(--accent); background: var(--accent-soft);
-  padding: 14px 16px; border-radius: 0 10px 10px 0; margin: 22px 0; max-width: 820px;
-}
-.callout.warn { border-color: var(--warn); background: var(--warn-soft); }
-.callout.info { border-color: var(--info); background: var(--info-soft); }
-.callout h3 { margin: 0 0 6px; font-size: 1rem; }
-.callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+.callout { position: relative; background: var(--surface); padding: 18px 20px 18px 26px; border-radius: 18px; margin: 24px 0; max-width: 860px; overflow: hidden; }
+.callout::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: linear-gradient(180deg, var(--roxo), var(--azul), var(--ciano)); }
+.callout h3 { margin: 0 0 6px; font-size: 1.02rem; }
+.callout p:last-child { margin-bottom: 0; }
 
 /* Etiquetas */
-.tag {
-  display: inline-block; font: 500 .72rem/1 "IBM Plex Mono", monospace;
-  padding: 4px 7px; border-radius: 5px; vertical-align: middle; white-space: nowrap;
-  text-transform: uppercase; letter-spacing: .04em;
-}
-.tag.ok { background: var(--accent-soft); color: var(--accent); }
-.tag.open { background: var(--warn-soft); color: var(--warn); }
-.tag.measured { background: var(--info-soft); color: var(--info); }
-.tag.hyp { background: var(--surface-2); color: var(--muted); }
+.tag { display: inline-block; font-weight: 600; font-size: .7rem; line-height: 1; padding: 5px 9px; border-radius: 999px; vertical-align: middle; white-space: nowrap; text-transform: uppercase; letter-spacing: .05em; }
+.tag.ok { background: var(--roxo); color: var(--branco); }
+.tag.measured { background: var(--azul); color: var(--branco); }
+.tag.open { background: var(--ciano); color: var(--marinho); }
+.tag.ext { border: 1.5px solid var(--line); color: var(--muted); }
+.tag.hyp { border: 1.5px dashed var(--muted); color: var(--muted); }
+.legend-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 
 /* Fluxo */
-.flow {
-  list-style: none; padding: 0; margin: 26px 0 0;
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 26px;
-}
+.flow { list-style: none; padding: 0; margin: 28px 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 28px; }
 .flow li { margin: 0; position: relative; }
-.node {
-  height: 100%; border-radius: 12px; padding: 14px; border: 1px solid var(--line);
-  background: var(--surface); box-shadow: var(--shadow);
-}
-.node b { display: block; font-size: .98rem; }
-.node small { display: block; color: var(--muted); font-size: .84rem; line-height: 1.45; margin-top: 6px; }
-.node .who { font: 500 .7rem "IBM Plex Mono", monospace; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.node.model { border: 2px solid var(--accent); background: var(--accent-soft); }
-.node.model .who { color: var(--accent); }
-.node.human { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: var(--warn-soft); }
-.node.human .who { color: var(--warn); }
+.node { height: 100%; border-radius: 18px; padding: 16px; background: var(--surface); border: 2px solid transparent; }
+.node b { display: block; font-size: 1rem; }
+.node small { display: block; color: var(--muted); font-size: .85rem; line-height: 1.5; margin-top: 6px; }
+.node .who { font-weight: 600; font-size: .7rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.node.model { background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--grad) border-box; }
+.node.model .who { color: var(--roxo); }
+:root[data-theme="dark"] .node.model .who { color: var(--ciano); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .node.model .who { color: var(--ciano); } }
+.node.human { border-color: var(--ciano); }
 .flow li:not(:last-child)::after {
-  content: ""; position: absolute; top: 50%; right: -20px; width: 14px; height: 14px;
-  border-top: 2px solid var(--muted); border-right: 2px solid var(--muted);
-  transform: translateY(-50%) rotate(45deg);
+  content: ""; position: absolute; top: 50%; right: -22px; width: 16px; height: 2px; background: var(--muted);
 }
-.tools {
-  margin-top: 10px; padding: 8px; border-radius: 8px; border: 1px dashed var(--accent);
-  font: 400 .72rem/1.5 "IBM Plex Mono", monospace; color: var(--ink); overflow-wrap: anywhere;
+.flow li:not(:last-child)::before {
+  content: ""; position: absolute; top: calc(50% - 4px); right: -24px; border: 5px solid transparent; border-left: 7px solid var(--muted); border-right: 0;
 }
-.rails {
-  margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px;
-}
-.rail {
-  font-size: .85rem; padding: 7px 11px; border-radius: 999px; background: var(--surface);
-  border: 1px solid var(--line); color: var(--muted);
-}
+.tools { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tools span { font: 500 .68rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 7px; border-radius: 999px; background: var(--bg); color: var(--ink); }
+.rails { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 8px; }
+.rail { font-size: .86rem; padding: 7px 13px; border-radius: 999px; border: 1.5px solid var(--line); color: var(--muted); }
 .rail b { color: var(--ink); font-weight: 600; }
-.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; font-size: .84rem; color: var(--muted); }
-.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--line); background: var(--surface); }
-.legend i.m { background: var(--accent-soft); border: 2px solid var(--accent); }
-.legend i.h { background: var(--warn-soft); }
 
 /* Tabelas */
-.table-wrap {
-  overflow-x: auto; margin: 20px 0; border: 1px solid var(--line); border-radius: 12px;
-  background: var(--surface); box-shadow: var(--shadow);
-}
+.table-wrap { overflow-x: auto; margin: 22px 0; border-radius: 18px; background: var(--surface); }
 table { border-collapse: collapse; width: 100%; font-size: .92rem; }
-th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th, td { text-align: left; padding: 12px 15px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { font-weight: 600; background: var(--surface-2); white-space: nowrap; }
 tr:last-child td { border-bottom: 0; }
-td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.wide-table { min-width: 780px; }
 .matrix td, .matrix th { text-align: center; font-variant-numeric: tabular-nums; }
 .matrix td:first-child, .matrix th:first-child { text-align: left; }
-.matrix .zero { color: var(--accent); font-weight: 600; }
-.matrix .big { color: var(--danger); font-weight: 600; background: var(--danger-soft); }
-.wide-table { min-width: 760px; }
+.matrix .zero { color: var(--link); font-weight: 700; }
+.matrix .big { background: var(--roxo); color: var(--branco); font-weight: 700; }
 
 /* Etapas */
-.steps { counter-reset: s; display: grid; gap: 14px; margin-top: 22px; }
+.steps { counter-reset: s; display: grid; gap: 14px; margin-top: 24px; }
+.step { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 16px; align-items: start; background: var(--surface); border-radius: 18px; padding: 20px; }
 .step > div { min-width: 0; }
-.step {
-  display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; align-items: start;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px;
-  box-shadow: var(--shadow);
-}
-.step::before {
-  counter-increment: s; content: counter(s);
-  width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center;
-  background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 1.1rem;
-}
-.step h3 { margin: 2px 0 6px; }
+.step::before { counter-increment: s; content: counter(s); width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--grad); color: var(--branco); font-weight: 800; font-size: 1.1rem; }
+.step h3 { margin: 4px 0 6px; }
 .step p, .step ul { margin: .35rem 0; }
+.formula { font: 400 .9rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); border-radius: 12px; padding: 12px 14px; overflow-x: auto; white-space: pre; margin: 12px 0; }
 
-.formula {
-  font: 400 .92rem/1.6 "IBM Plex Mono", monospace; background: var(--surface-2);
-  border-radius: 8px; padding: 12px 14px; overflow-x: auto; white-space: pre; margin: 12px 0;
-}
+/* Anatomia do Relato */
+.anatomy { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.part { border-radius: 16px; padding: 16px; border: 1.5px solid var(--line); min-width: 0; }
+.part b { display: flex; align-items: center; gap: 8px; }
+.part b::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--roxo); flex: none; }
+.part.new b::before { background: var(--ciano); }
+.part p { margin: .4rem 0 0; color: var(--muted); font-size: .92rem; }
 
-.qa { display: grid; gap: 10px; margin-top: 18px; }
-details {
-  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0 16px;
-}
-details[open] { padding-bottom: 12px; }
-summary { cursor: pointer; font-weight: 600; padding: 13px 0; list-style-position: outside; }
-summary .tag { margin-left: 6px; }
+.tiers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+.tier { border-radius: 18px; padding: 20px; color: var(--branco); }
+.tier.t1 { background: var(--azul); }
+.tier.t2 { background: var(--roxo); }
+.tier h3 { margin: 0 0 6px; }
+.tier p { margin: .3rem 0 0; color: rgba(255, 255, 255, .9); font-size: .95rem; }
 
 .refs { font-size: .9rem; color: var(--muted); }
 .refs li { margin: .45rem 0; }
 .refs a { overflow-wrap: anywhere; }
 
-footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--muted); font-size: .88rem; }
+footer { background: var(--marinho); color: #AFC0D8; padding: 30px 0 44px; font-size: .88rem; }
+footer::before { content: ""; display: block; height: 3px; background: var(--grad); margin-top: -30px; margin-bottom: 30px; }
+footer a { color: var(--ciano); }
 
 @media (max-width: 900px) {
-  .flow { grid-template-columns: 1fr; gap: 24px; }
-  .flow li:not(:last-child)::after {
-    top: auto; bottom: -19px; right: auto; left: 50%;
-    transform: translateX(-50%) rotate(135deg);
-  }
-  .g3, .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero .wrap { grid-template-columns: 1fr; padding-top: 40px; }
+  .ribbon { max-width: 380px; }
+  .flow { grid-template-columns: 1fr; gap: 26px; }
+  .flow li:not(:last-child)::after { top: auto; bottom: -20px; right: auto; left: 50%; width: 2px; height: 14px; }
+  .flow li:not(:last-child)::before { top: auto; bottom: -24px; right: auto; left: calc(50% - 4px); border: 5px solid transparent; border-top: 7px solid var(--muted); border-bottom: 0; }
+  .g3, .g4, .anatomy { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   body { font-size: 16px; }
-  .g2, .g3, .g4 { grid-template-columns: 1fr; }
-  .hero { padding-top: 36px; }
-  section { padding: 40px 0; }
+  .g2, .g3, .g4, .anatomy, .tiers { grid-template-columns: 1fr; }
+  section { padding: 44px 0; }
   .step { grid-template-columns: minmax(0, 1fr); }
   .brand { display: none; }
   .toc { margin-left: 0; }
@@ -328,6 +263,7 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--m
       <a href="#problema">Problema</a>
       <a href="#proposta">Proposta</a>
       <a href="#mecanismo">Mecanismo</a>
+      <a href="#relato">Relato</a>
       <a href="#treino">Treino</a>
       <a href="#comparacoes">Comparações</a>
       <a href="#metricas">Métricas</a>
@@ -342,67 +278,81 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--m
 </header>
 
 <main id="topo">
-  <div class="wrap hero">
-    <p class="eyebrow">Projeto de pesquisa aberto · triagem de SOC</p>
-    <h1>Um modelo <em>pequeno</em> que tria alertas de segurança na própria máquina, e mostra a prova.</h1>
-    <p class="lead">
-      O <strong>Guardião</strong> lê um recorte de log, consulta os logs locais com ferramentas que
-      <strong>só leem</strong> e entrega ao analista um relatório curto em JSON, com a evidência copiada
-      do log. Ele aprende primeiro por <strong>SFT</strong> e depois por <strong>RL</strong>, com uma
-      recompensa que pune errar e também gastar consulta à toa. Nada fecha sozinho: toda decisão
-      passa por uma pessoa.
-    </p>
-    <div class="cta">
-      <a class="btn primary" href="https://github.com/MathBorgess/soc-triage-lora-lab">Repositório no GitHub</a>
-      <a class="btn" href="https://github.com/MathBorgess/soc-triage-lora-lab/tree/main/docs/adr">Decisões (ADRs)</a>
-      <a class="btn" href="https://github.com/MathBorgess/soc-triage-lora-lab/blob/main/GLOSSARY.md">Glossário</a>
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">Projeto de pesquisa aberto · triagem de SOC</p>
+        <h1>Modelos <span class="hl">pequenos</span> que triam alertas de segurança perto dos dados, e mostram a prova.</h1>
+        <p class="lead">
+          O <strong>Guardião</strong> lê um recorte de log, consulta os logs locais com ferramentas que
+          <strong>só leem</strong> e entrega ao analista um relatório curto em JSON, com a evidência copiada
+          do log. Ele aprende primeiro por <strong>SFT</strong> e depois por <strong>RL</strong>, com uma
+          recompensa que pune errar e também gastar consulta à toa. Nada fecha sozinho: toda decisão passa
+          por uma pessoa.
+        </p>
+        <div class="cta">
+          <a class="btn primary" href="https://github.com/MathBorgess/soc-triage-lora-lab">Repositório no GitHub</a>
+          <a class="btn" href="https://github.com/MathBorgess/soc-triage-lora-lab/tree/main/docs/adr">Decisões (ADRs)</a>
+          <a class="btn" href="https://github.com/MathBorgess/soc-triage-lora-lab/blob/main/GLOSSARY.md">Glossário</a>
+        </div>
+      </div>
+      <svg class="ribbon" viewBox="0 0 460 330" role="img" aria-label="Caminho do log ao analista: o log passa pelo Guardião e chega ao analista">
+        <defs>
+          <linearGradient id="fita" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#8738F5"/>
+            <stop offset=".55" stop-color="#1261FF"/>
+            <stop offset="1" stop-color="#16C7EC"/>
+          </linearGradient>
+        </defs>
+        <path d="M30 270 C 120 270, 130 150, 230 160 S 360 70, 430 60" fill="none" stroke="url(#fita)" stroke-width="26" stroke-linecap="round"/>
+        <circle cx="30" cy="270" r="15" fill="#061A31" stroke="#FFFFFF" stroke-width="4"/>
+        <circle cx="230" cy="160" r="15" fill="#061A31" stroke="#FFFFFF" stroke-width="4"/>
+        <circle cx="430" cy="60" r="15" fill="#061A31" stroke="#FFFFFF" stroke-width="4"/>
+        <text x="14" y="312">Log</text>
+        <text x="14" y="326" class="sub">na máquina</text>
+        <text x="196" y="210">Guardião</text>
+        <text x="196" y="226" class="sub">consulta e relata</text>
+        <text x="372" y="112">Analista</text>
+        <text x="372" y="128" class="sub">decide</text>
+      </svg>
     </div>
-    <div class="status">
-      <strong>Estado em 29/11/2026.</strong> A maior parte do desenho está decidida e os dados estão
-      em curadoria. O Guardião ainda não foi treinado. Tudo o que esta página diz sobre ganhos é
-      <em>hipótese</em>, e cada número vem marcado como medido ou publicado por outros.
-    </div>
-    <div class="stats">
-      <div class="stat"><b>~4B</b><span>parâmetros efetivos (Gemma 4 E4B)</span></div>
-      <div class="stat"><b>6</b><span>Ferramentas de leitura no catálogo</span></div>
-      <div class="stat"><b>0</b><span>ações sobre o sistema monitorado</span></div>
-      <div class="stat"><b>1.490</b><span>exemplos curados na v12</span></div>
+    <div class="hero-foot">
+      <div class="wrap">
+        <p class="status">
+          <strong>Estado em 29/11/2026.</strong> A maior parte do desenho está decidida e os dados estão em
+          curadoria. O Guardião ainda não foi treinado. Tudo o que esta página diz sobre ganhos é hipótese, e
+          cada número vem marcado como medido ou publicado por outros.
+        </p>
+        <div class="stats" style="margin-top:22px">
+          <div class="stat"><b>~4B</b><span>parâmetros ativos por token nos dois modelos Gemma 4</span></div>
+          <div class="stat"><b>6</b><span>Ferramentas de leitura no catálogo</span></div>
+          <div class="stat"><b>0</b><span>ações sobre o sistema monitorado</span></div>
+          <div class="stat"><b>1.490</b><span>exemplos curados na v12</span></div>
+        </div>
+      </div>
     </div>
   </div>
 
   <!-- 1. Problema -->
   <section id="problema">
     <div class="wrap">
-      <p class="kicker">1 · O problema</p>
+      <p class="kicker"><b>1</b>O problema</p>
       <h2>Triagem de SOC, explicada para quem vem de IA</h2>
       <p class="sub">
-        Um SOC é a central que recebe alertas de segurança o dia todo. <strong>Triagem</strong> é decidir,
-        para cada alerta, se ele é ataque (<code>malicious</code>), suspeito, benigno ou atividade
-        administrativa esperada. Parece uma classificação em 4 classes, mas três coisas quebram a
-        intuição comum de ML.
+        Um SOC é a central que recebe alertas de segurança o dia todo. <strong>Triagem</strong> é decidir, para
+        cada alerta, se ele é ataque (<code>malicious</code>), suspeito, benigno ou atividade administrativa
+        esperada. Parece uma classificação em 4 classes, mas três coisas quebram a intuição comum de ML.
       </p>
       <div class="grid g3">
-        <div class="card">
-          <span class="num">01</span>
-          <h3>O custo é assimétrico</h3>
-          <p>Deixar passar um ataque custa muito mais que um alarme falso. Acurácia trata os dois erros como iguais.</p>
-        </div>
-        <div class="card">
-          <span class="num">02</span>
-          <h3>Quase tudo é benigno</h3>
-          <p>Analistas relatam que a maior parte dos falsos positivos vem de alarmes tecnicamente corretos, disparados por atividade legítima.</p>
-        </div>
-        <div class="card">
-          <span class="num">03</span>
-          <h3>A entrada é adversarial</h3>
-          <p>O atacante escreve no log: no User-Agent, na linha de comando, no nome de usuário. Para um LLM, o log é texto não confiável.</p>
-        </div>
+        <div class="card"><span class="dot r"></span><h3>O custo é assimétrico</h3><p>Deixar passar um ataque custa muito mais que um alarme falso. Acurácia trata os dois erros como iguais.</p></div>
+        <div class="card"><span class="dot a"></span><h3>Quase tudo é benigno</h3><p>Analistas relatam que a maior parte dos falsos positivos vem de alarmes tecnicamente corretos, disparados por atividade legítima.</p></div>
+        <div class="card"><span class="dot c"></span><h3>A entrada é adversarial</h3><p>O atacante escreve no log: no User-Agent, na linha de comando, no nome de usuário. Para um LLM, o log é texto não confiável.</p></div>
       </div>
-      <div class="callout warn">
+      <div class="callout">
         <p>
-          Por isso, acurácia alta em benchmark engana. Arp et al. (USENIX Security 2022) acharam erros
-          de avaliação em todos os 30 artigos de topo que analisaram. Este projeto mede o que importa
-          para o SOC: quanto trabalho sobra para o analista, com os ataques perdidos como restrição.
+          Por isso, acurácia alta em benchmark engana. Arp et al. (USENIX Security 2022) acharam erros de
+          avaliação em todos os 30 artigos de topo que analisaram. Este projeto mede o que importa para o SOC:
+          quanto trabalho sobra para o analista, com os ataques perdidos como restrição.
         </p>
       </div>
     </div>
@@ -411,38 +361,25 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--m
   <!-- 2. Proposta -->
   <section id="proposta">
     <div class="wrap">
-      <p class="kicker">2 · A proposta</p>
+      <p class="kicker"><b>2</b>A proposta</p>
       <h2>Modelo menor, bem treinado, com boas ferramentas e contexto controlado</h2>
       <p class="sub">
-        O caminho comum hoje é mandar o log bruto a um modelo grande na nuvem. O Guardião inverte isso:
-        o código prepara o contexto, um modelo pequeno pede só o que precisa por consultas tipadas, e só
-        o relatório sai da máquina.
+        O caminho comum hoje é mandar o log bruto a um modelo grande na nuvem. O Guardião inverte isso: o
+        código prepara o contexto, um modelo pequeno pede só o que precisa por consultas tipadas, e só o
+        relatório sai da máquina.
       </p>
       <div class="grid g4">
-        <div class="card">
-          <h3>Modelo pequeno e local</h3>
-          <p>Gemma 4 E4B com adaptador. Roda na máquina monitorada. O E2B fica como plano B de latência.</p>
-        </div>
-        <div class="card">
-          <h3>SFT e depois RL</h3>
-          <p>O SFT ensina o formato e o protocolo das ferramentas. O RL ensina <em>quando</em> investigar e quando parar.</p>
-        </div>
-        <div class="card">
-          <h3>Ferramentas de SOC</h3>
-          <p>Consultas tipadas, como "falhas de login deste IP nos últimos 15 min". Nenhuma muda o sistema.</p>
-        </div>
-        <div class="card">
-          <h3>Contexto controlado</h3>
-          <p>Um Projetor, escrito em código, decide o que o modelo vê e separa o que é confiável do que veio do atacante.</p>
-        </div>
+        <div class="card"><span class="dot g"></span><h3>Dois modelos, ~4B ativos</h3><p>Gemma 4 E4B, denso, na máquina monitorada. Gemma 4 26B-A4B, um MoE com 8 de 128 especialistas por token. <span class="tag open">Papel do MoE em decisão</span></p></div>
+        <div class="card"><span class="dot r"></span><h3>SFT e depois RL</h3><p>O SFT ensina o formato e o protocolo das ferramentas. O RL ensina <em>quando</em> investigar e quando parar.</p></div>
+        <div class="card"><span class="dot a"></span><h3>Ferramentas de SOC</h3><p>Consultas tipadas, como "falhas de login deste IP nos últimos 15 min". Nenhuma muda o sistema.</p></div>
+        <div class="card"><span class="dot c"></span><h3>Contexto controlado</h3><p>Um Projetor, escrito em código, decide o que o modelo vê e separa o que é confiável do que veio do atacante.</p></div>
       </div>
       <div class="callout">
         <h3>A aposta</h3>
         <p>
-          Um modelo de cerca de 4B, treinado para esta tarefa e com ferramentas bem desenhadas, chega
-          perto da qualidade de um agente de nuvem. Ele gasta muito menos por alerta, mantém os dados
-          na origem e deixa cada decisão auditável.
-          <span class="tag hyp">Hipótese</span>
+          Um modelo com cerca de 4B parâmetros ativos, treinado para esta tarefa e com ferramentas bem
+          desenhadas, chega perto da qualidade do melhor modelo de nuvem para defesa. Ele gasta muito menos por
+          alerta, mantém os dados na origem e deixa cada decisão auditável. <span class="tag hyp">Hipótese</span>
         </p>
       </div>
     </div>
@@ -451,27 +388,22 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--m
   <!-- 3. Mecanismo -->
   <section id="mecanismo">
     <div class="wrap">
-      <p class="kicker">3 · Como funciona</p>
+      <p class="kicker"><b>3</b>Como funciona</p>
       <h2>Do log ao analista</h2>
       <p class="sub">Código determinístico nas pontas, o modelo no meio e uma pessoa no fim.</p>
       <ol class="flow" aria-label="Fluxo do Guardião">
         <li><div class="node"><span class="who">Máquina</span><b>Log local</b><small>linux_auth, apache, suricata e outras Modalidades.</small></div></li>
         <li><div class="node"><span class="who">Código</span><b>Projetor</b><small>Corta o log num Recorte: o <strong>Contexto</strong>, calculado por código e confiável, e o <strong>Registro</strong>, texto bruto e não confiável.</small></div></li>
         <li><div class="node model"><span class="who">Modelo</span><b>Guardião</b><small>Lê o Recorte, chama até 6 consultas e emite um Relato em JSON.</small>
-          <div class="tools">falhas_de_login · sessoes · requisicoes_do_cliente · bloqueios_do_cliente · alertas_do_ip · fluxos_entre</div></div></li>
-        <li><div class="node"><span class="who">Código</span><b>Validador e regras</b><small>Conferem o JSON e se a Evidência está literalmente no log. Um Alerta com Sinal só é rebaixado com Evidência no Contexto.</small></div></li>
-        <li><div class="node human"><span class="who">Pessoa</span><b>SOC</b><small>Recebe só a Remessa. Relatos benignos vão para a Fila de confirmação. Nenhum Relato fecha sozinho.</small></div></li>
+          <div class="tools"><span>falhas_de_login</span><span>sessoes</span><span>requisicoes_do_cliente</span><span>bloqueios_do_cliente</span><span>alertas_do_ip</span><span>fluxos_entre</span></div></div></li>
+        <li><div class="node"><span class="who">Código</span><b>Validador e regras</b><small>Conferem o JSON, a Evidência literal e a Cadeia de evidências. Regras decidem o Tier.</small></div></li>
+        <li><div class="node human"><span class="who">Pessoa</span><b>SOC, Tier 1 ou 2</b><small>Recebe só a Remessa. Relatos benignos vão para a Fila de confirmação. Nenhum Relato fecha sozinho.</small></div></li>
       </ol>
       <div class="rails">
         <span class="rail"><b>Diário de inferências</b> encadeado por hash</span>
         <span class="rail"><b>Reexecução</b> de qualquer Relato</span>
         <span class="rail"><b>Liberação</b> assinada do adaptador</span>
         <span class="rail"><b>Peso de custo</b> fixo na Liberação</span>
-      </div>
-      <div class="legend">
-        <span><i></i>código determinístico</span>
-        <span><i class="m"></i>modelo treinado</span>
-        <span><i class="h"></i>decisão humana</span>
       </div>
 
       <h3>De onde vem cada peça</h3>
@@ -480,9 +412,9 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--m
           <thead><tr><th>Peça</th><th>O que faz</th><th>Base na literatura</th></tr></thead>
           <tbody>
             <tr><td><strong>Projetor</strong></td><td>Separa o que o código calculou do texto que o atacante pode ter escrito.</td><td>StruQ separa instrução de dado. CaMeL e os padrões de projeto para agentes mostram que a segurança vem de limitar o que a saída do modelo pode causar.</td></tr>
-            <tr><td><strong>Guardião</strong></td><td>Gemma 4 E4B com adaptador. Emite JSON estrito, com Evidência copiada do log.</td><td>QLoRA (Dettmers et al., 2023) e DoRA (Liu et al., 2024).</td></tr>
+            <tr><td><strong>Guardião</strong></td><td>Gemma 4 com adaptador. Emite JSON estrito, com Evidência copiada do log.</td><td>QLoRA (Dettmers et al., 2023) e DoRA (Liu et al., 2024).</td></tr>
             <tr><td><strong>Ferramentas de leitura</strong></td><td>Consultas tipadas que nunca alteram o sistema.</td><td>O desenho do ALERT-BENCH (Tsegai et al., 2026), com ferramentas sobre um Wazuh.</td></tr>
-            <tr><td><strong>Validador</strong></td><td>Confere o JSON, a Evidência literal e os Sinais.</td><td>Mitigações do MITRE ATT&amp;CK contra ataques a defesas com IA.</td></tr>
+            <tr><td><strong>Validador</strong></td><td>Confere o JSON, a Evidência literal, a Cadeia de evidências e os Sinais.</td><td>Mitigações do MITRE ATT&amp;CK contra ataques a defesas com IA.</td></tr>
             <tr><td><strong>Pessoa no fim</strong></td><td>Todo Relato chega ao SOC. Os benignos entram numa fila de confirmação.</td><td>Com o veredito do agente à vista, mais analistas deixaram passar um ataque plantado (Bono, 2025). AI Act, art. 14.</td></tr>
             <tr><td><strong>Diário e Reexecução</strong></td><td>Registro encadeado por hash. Cada inferência pode ser repetida.</td><td>Crosby e Wallach (2009), sobre logs à prova de adulteração.</td></tr>
             <tr><td><strong>Liberação assinada</strong></td><td>O runtime só carrega um adaptador com assinatura válida.</td><td>Cerca de 100 exemplos envenenados bastam para plantar um gatilho (Wan et al., ICML 2023).</td></tr>
@@ -493,16 +425,39 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--m
     </div>
   </section>
 
-  <!-- 4. Treino -->
+  <!-- 4. Relato -->
+  <section id="relato">
+    <div class="wrap">
+      <p class="kicker"><b>4</b>O que o analista recebe</p>
+      <h2>Um Relato que se confere por código</h2>
+      <p class="sub">
+        O raciocínio não é texto livre. Cada afirmação aponta de onde veio, e o Validador confere antes de o
+        Relato chegar ao SOC. <span class="tag ok">Decidido</span>
+      </p>
+      <div class="anatomy">
+        <div class="part"><b>Veredito e severidade</b><p>malicious, suspicious, benign ou expected_admin.</p></div>
+        <div class="part"><b>Evidência</b><p>Trechos copiados literalmente do Recorte ou das respostas das ferramentas.</p></div>
+        <div class="part new"><b>Cadeia de evidências</b><p>Até 6 passos: fato, ausência ou inferência. Busca vazia nunca prova sozinha que é benigno.</p></div>
+        <div class="part new"><b>Handoff</b><p>Resumo em até 3 frases, o que já foi verificado e até 3 próximas consultas. Nunca traz exploit nem código.</p></div>
+        <div class="part"><b>Hipótese de vulnerabilidade</b><p>Fraqueza (CWE), componente e como confirmá-la ou refutá-la em laboratório.</p></div>
+        <div class="part new"><b>Tier sugerido</b><p>O Guardião sugere; regras decidem para onde o Relato vai.</p></div>
+      </div>
+      <div class="tiers">
+        <div class="tier t1"><h3>Tier 1</h3><p>Fila de confirmação e Alertas de severidade baixa ou média, sem Hipótese de vulnerabilidade.</p></div>
+        <div class="tier t2"><h3>Tier 2</h3><p>Malicious, severidades alta e crítica e toda Hipótese de vulnerabilidade, com o Handoff.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Treino -->
   <section id="treino">
     <div class="wrap">
-      <p class="kicker">4 · Como o modelo aprende</p>
+      <p class="kicker"><b>5</b>Como o modelo aprende</p>
       <h2>Primeiro o formato, depois o julgamento</h2>
       <p class="sub">
-        Hoje, "fine-tuning de raciocínio" costuma ser SFT seguido de RL com recompensa verificável por
-        código (RLVR). A aposta aqui é que, em segurança, o raciocínio deve ser <strong>ação
-        verificável</strong>: o modelo raciocina consultando, e cada passo deixa rastro. O modo de
-        pensamento livre do Gemma fica desligado.
+        Hoje, "fine-tuning de raciocínio" costuma ser SFT seguido de RL com recompensa verificável por código
+        (RLVR). Aqui, o raciocínio é <strong>ação verificável</strong>: o modelo raciocina consultando, e cada
+        passo deixa rastro. O modo de pensamento livre do Gemma fica desligado.
       </p>
 
       <div class="steps">
@@ -510,8 +465,8 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--m
           <h3>SFT com Trajetórias derivadas <span class="tag ok">Decidido</span></h3>
           <p>
             Cada Recorte curado vira um exemplo de treino. As linhas de Contexto que correspondem a uma
-            ferramenta viram chamadas, executadas de verdade no Ambiente de treino. Não há modelo
-            professor: nenhum LLM gera dados de treino.
+            ferramenta viram chamadas, executadas de verdade no Ambiente de treino. A Cadeia de evidências e o
+            Handoff são montados por regras. Nenhum LLM gera dados de treino.
           </p>
           <ul>
             <li><strong>No Colab:</strong> QLoRA, com a base em NF4 e a computação em BF16. Os números oficiais saem daqui.</li>
@@ -523,49 +478,29 @@ footer { border-top: 1px solid var(--line); padding: 32px 0 48px; color: var(--m
         <div class="step"><div>
           <h3>Por que o SFT vem antes do RL</h3>
           <ul>
-            <li>
-              <strong>O RL por grupo precisa de variância.</strong> Os algoritmos da família GRPO comparam
-              respostas do mesmo prompt. Se o modelo erra o formato em todas, todas recebem −1, a
-              vantagem é zero e nada é aprendido.
-            </li>
-            <li>
-              <strong>O modelo sem treino ainda erra o formato.</strong> No Run 0, o Gemma 4 E4B sem
-              adaptador deu JSON válido em 80,2% da validação. Um em cada cinco rollouts seria
-              desperdiçado. <span class="tag measured">Medido</span>
-            </li>
-            <li>
-              <strong>RL direto já falhou em segurança.</strong> No OpenSec, um modelo de 4B treinado
-              direto por RL terminou com 70% de falso positivo e entregou relatório em só 25% dos
-              episódios. O próprio autor recomenda SFT antes. <span class="tag hyp">Publicado por outros</span>
-            </li>
-            <li>
-              <strong>Como vamos provar.</strong> O estudo compara RL sem SFT, só SFT e SFT seguido de RL,
-              no mesmo Teste real. A pergunta é se o SFT baixa o falso positivo antes do RL.
-              <span class="tag open">Em decisão</span>
-            </li>
+            <li><strong>O RL por grupo precisa de variância.</strong> Se o modelo erra o formato em todas as respostas de um grupo, todas recebem −1, a vantagem é zero e nada é aprendido.</li>
+            <li><strong>O modelo sem treino ainda erra o formato.</strong> No Run 0, o Gemma 4 E4B sem adaptador deu JSON válido em 80,2% da validação. <span class="tag measured">Medido</span></li>
+            <li><strong>RL direto já falhou em segurança.</strong> No OpenSec, um modelo de 4B treinado direto por RL terminou com 70% de falso positivo e entregou relatório em só 25% dos episódios. <span class="tag ext">Publicado por outros</span></li>
+            <li><strong>Como vamos provar.</strong> Três braços no mesmo Teste real: RL sem SFT, só SFT e SFT seguido de RL. As medidas são o FPR no conjunto benigno e os malicious perdidos. <span class="tag ok">Decidido</span></li>
           </ul>
         </div></div>
 
         <div class="step"><div>
-          <h3>RL com recompensa verificável <span class="tag open">Algoritmo em decisão</span></h3>
+          <h3>RL com SAPO e recompensa verificável <span class="tag ok">Decidido</span></h3>
           <p>
-            O algoritmo será o SAPO ou o GSPO, no lugar do DAPO. Os dois nasceram para estabilizar o RL
-            em modelos MoE. No E4B, que é denso, a vantagem deles aparece quando cada geração alimenta
-            várias atualizações. A recompensa é checada por código, sem LLM juiz:
+            O SAPO troca o corte rígido do PPO por um portão suave e foi desenhado para estabilizar o RL em
+            modelos MoE. Cada geração alimenta 4 atualizações. O RL usa a mesma base em 4 bits do SFT. A
+            recompensa é checada por código, sem LLM juiz:
           </p>
           <ul>
-            <li><strong>Portão:</strong> JSON válido e Evidência literalmente presente no que as ferramentas devolveram. Senão, −1.</li>
+            <li><strong>Portão:</strong> JSON válido, Evidência literal e Cadeia de evidências conferida. Senão, −1.</li>
             <li><strong>Relato errado:</strong> −custo/R, pela Matriz de custo abaixo, com R = 10.</li>
             <li><strong>Relato certo:</strong> entre 0,5 e 1, conforme o custo de investigação.</li>
-            <li><strong>Busca vazia nunca prova que é benigno.</strong> É o modo de falha que o ALERT-BENCH observou.</li>
           </ul>
           <div class="formula">certo  = 1 − 0,5 × λ × custo_de_investigação
 custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máximo 1
 λ (Peso de custo) ∈ {0; 0,25; 0,5; 0,75; 1}, sorteado por episódio</div>
-          <p>
-            Um único modelo cobre toda a fronteira entre custo e acerto: o Peso de custo vai no prompt, o
-            operador escolhe o ponto, e esse valor fica selado na Liberação.
-          </p>
+          <p>Um único modelo cobre a fronteira entre custo e acerto: o Peso de custo vai no prompt, o operador escolhe o ponto, e esse valor fica selado na Liberação.</p>
         </div></div>
       </div>
 
@@ -585,42 +520,42 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
     </div>
   </section>
 
-  <!-- 5. Comparações -->
+  <!-- 6. Comparações -->
   <section id="comparacoes">
     <div class="wrap">
-      <p class="kicker">5 · Com quem o Guardião se mede</p>
+      <p class="kicker"><b>6</b>Com quem o Guardião se mede</p>
       <h2>O teto na nuvem, a literatura e os rivais diretos</h2>
       <p class="sub">
-        Números de outros artigos vêm de outros dados. Eles situam o trabalho, mas a comparação direta só
-        vale no nosso Teste real, com logs reais e split por incidente.
+        Números de outros artigos vêm de outros dados. Eles situam o trabalho, mas a comparação direta só vale no
+        nosso Teste real, com logs reais e split por incidente.
       </p>
       <div class="table-wrap">
         <table class="wide-table">
           <thead><tr><th>Sistema</th><th>O que é</th><th>Número de referência</th><th>Como entra no estudo</th></tr></thead>
           <tbody>
             <tr>
-              <td><strong>GPT-6 Sol no Daybreak Blue</strong><br><span class="tag ok">Referência de fronteira</span></td>
-              <td>O modelo de nuvem mais capaz disponível para trabalho de defesa. O Daybreak Blue é o nível de acesso da OpenAI para defensores aprovados.</td>
-              <td>US$ 2 por milhão de tokens de entrada e US$ 10 por milhão de saída (<code>gpt-6.2-sol</code>).</td>
-              <td>Teto de qualidade no Teste real. Mede-se quanto dele o Guardião alcança, a que custo por alerta e com quanto dado saindo da máquina. Só avaliação.</td>
+              <td><strong>GPT-6 Sol no Daybreak</strong><br><span class="tag ok">Referência de fronteira</span></td>
+              <td>O modelo de nuvem mais capaz disponível para trabalho de defesa, pelo programa Daybreak da OpenAI.</td>
+              <td>US$ 2 por milhão de tokens de entrada e US$ 10 por milhão de saída (<code>gpt-6-sol</code>).</td>
+              <td>Roda dentro do AIDA, com as mesmas 6 ferramentas, no Teste real. Mede-se quanto dele o Guardião alcança, a que custo e com quanto dado saindo da máquina. Só avaliação, com teto de US$ 75.</td>
             </tr>
             <tr>
               <td><strong>AIDA e ALERT-BENCH</strong><br><span class="mono">Tsegai et al., 2026</span></td>
               <td>Agentes de nuvem com GPT-4.1 e ferramentas MCP sobre um Wazuh com logs do AIT-LDS.</td>
-              <td>AIDA: F1 0,958, 3,1% de ataques perdidos, ~34 mil tokens e ~US$ 0,11 por alerta. As 5 estratégias simples perderam ≥40% dos ataques.</td>
-              <td>Reproduzir as estratégias com o Gemma local no Teste real. Os dados do ALERT-BENCH não foram publicados, e os cenários dele estão no nosso treino. <span class="tag open">Escopo em decisão</span></td>
+              <td>AIDA: F1 0,958, 3,1% de ataques perdidos, ~34 mil tokens e ~US$ 0,11 por alerta. As estratégias simples perderam ≥40% dos ataques.</td>
+              <td>Reimplementamos Direct, ReAct e AIDA com o Gemma local sem treino, no Teste real. Os dados do ALERT-BENCH não foram publicados.</td>
             </tr>
             <tr>
               <td><strong>Khanna et al., 2026</strong></td>
               <td>GRPO num MoE de 30B (3B ativos), sem ferramentas, com recompensa só de acerto e formato. 8.000 passos de 768 rollouts.</td>
               <td>82,6% de acurácia, em classificação binária, sobre detecções Windows privadas.</td>
-              <td>Referência de método. O Guardião usa modelo menor, ferramentas e outro RL. Reportamos acurácia binária no Teste real, declarando que dados e tarefa diferem.</td>
+              <td>Referência de método. O Guardião usa modelos menores por token, ferramentas e SAPO. Reportamos acurácia binária e de 4 classes, sem meta pré-registrada.</td>
             </tr>
             <tr>
               <td><strong>OpenSec</strong><br><span class="mono">Barnes, 2026</span></td>
               <td>Ambiente de resposta a incidentes com injeção de prompt e penalidade por falso positivo.</td>
               <td>GPT-5.2 conteve 100% dos episódios com 82,5% de falso positivo. Um 4B com RL direto terminou com 70%.</td>
-              <td>Motiva o SFT antes do RL. A medida análoga é o FPR no conjunto benigno do Teste real, com e sem SFT.</td>
+              <td>Motiva o SFT antes do RL e o braço "RL sem SFT".</td>
             </tr>
             <tr>
               <td><strong>Rival</strong></td>
@@ -638,67 +573,56 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
         </table>
       </div>
 
-      <div class="callout info">
+      <div class="callout">
         <h3>Dá para bater os 82,6% de Khanna et al.?</h3>
         <p>
-          Não dá para afirmar isso honestamente, porque o número deles vem de dados privados e de outra
-          tarefa. O que dá para medir é a acurácia binária no nosso Teste real. O ponto de partida já
-          medido: o E4B sem treino acerta 67,8% em binário e 36,7% nas 4 classes da validação, contando
-          JSON inválido como erro. <span class="tag measured">Medido no Run 0</span>
+          Não dá para afirmar isso honestamente, porque o número deles vem de dados privados e de outra tarefa.
+          O que dá para medir é a acurácia binária no nosso Teste real. O ponto de partida já medido: o E4B sem
+          treino acerta 67,8% em binário e 36,7% nas 4 classes da validação, contando JSON inválido como erro.
+          <span class="tag measured">Medido no Run 0</span>
         </p>
         <p>
-          O argumento do artigo não é vencer um número de outro dataset. É mostrar que um modelo menor,
-          com ferramentas e uma recompensa que pesa custo, chega perto da Referência de fronteira gastando
-          muito menos e sem tirar os dados da máquina.
+          O argumento do artigo não é vencer um número de outro dataset. É mostrar que um modelo com cerca de 4B
+          parâmetros ativos, com ferramentas e uma recompensa que pesa custo, chega perto da Referência de
+          fronteira gastando muito menos e sem tirar os dados da máquina.
         </p>
       </div>
     </div>
   </section>
 
-  <!-- 6. Métricas -->
+  <!-- 7. Métricas -->
   <section id="metricas">
     <div class="wrap">
-      <p class="kicker">6 · O que se mede</p>
+      <p class="kicker"><b>7</b>O que se mede</p>
       <h2>Carga no analista primeiro</h2>
       <div class="grid g2">
-        <div class="card">
-          <h3>Resultado principal: Carga no analista</h3>
-          <p>Relatos que exigem decisão humana a cada 1.000 alertas, falsos positivos por dia numa prevalência declarada e o tamanho da Fila de confirmação. Os malicious perdidos são uma restrição em toda medida.</p>
-        </div>
-        <div class="card">
-          <h3>Qualidade do Relato</h3>
-          <p>JSON válido em pelo menos 98% das respostas. IoC alucinado em menos de 1%. Macro-F1 nas 4 classes e FPR no conjunto benigno.</p>
-        </div>
-        <div class="card">
-          <h3>Auditabilidade</h3>
-          <p>A Reexecução repete o Relato, e uma adulteração no Diário de inferências é detectada.</p>
-        </div>
-        <div class="card">
-          <h3>Governança dos dados</h3>
-          <p>Quantos bytes e dados pessoais saem da máquina, comparado com mandar o log bruto para a nuvem.</p>
-        </div>
+        <div class="card"><span class="dot g"></span><h3>Resultado principal: Carga no analista</h3><p>Relatos que exigem decisão humana a cada 1.000 alertas, falsos positivos por dia numa prevalência declarada e o tamanho da Fila de confirmação, por Tier. Os malicious perdidos são uma restrição em toda medida.</p></div>
+        <div class="card"><span class="dot r"></span><h3>Qualidade do Relato</h3><p>JSON válido em pelo menos 98% das respostas. IoC alucinado em menos de 1%. Macro-F1 nas 4 classes e FPR no conjunto benigno.</p></div>
+        <div class="card"><span class="dot a"></span><h3>Auditabilidade</h3><p>A Reexecução repete o Relato, e uma adulteração no Diário de inferências é detectada.</p></div>
+        <div class="card"><span class="dot c"></span><h3>Governança dos dados</h3><p>Quantos bytes e dados pessoais saem da máquina, comparado com mandar o log bruto para a nuvem.</p></div>
       </div>
-      <p class="sub" style="margin-top:18px">
-        Afirmar redução de carga <em>cognitiva</em> só vale com o Estudo com analistas, aprovado por comitê de ética.
-      </p>
+      <p class="sub" style="margin-top:18px">Afirmar redução de carga <em>cognitiva</em> só vale com o Estudo com analistas, aprovado por comitê de ética.</p>
     </div>
   </section>
 
-  <!-- 7. Valor -->
+  <!-- 8. Valor -->
   <section id="valor">
     <div class="wrap">
-      <p class="kicker">7 · Por que importa</p>
+      <p class="kicker"><b>8</b>Por que importa</p>
       <h2>Valor acadêmico e de mercado</h2>
       <div class="grid g2">
         <div class="card">
+          <span class="dot r"></span>
           <h3>Acadêmico</h3>
           <ul>
             <li><strong>Lacuna concreta:</strong> não achamos RL de agente de SOC com ferramentas e com recompensa que pesa o custo de errar e o de investigar.</li>
+            <li><strong>Denso contra MoE:</strong> dois modelos com cerca de 4B ativos e a mesma receita mostram quanto a capacidade total ajuda com o mesmo custo por token.</li>
             <li><strong>Rigor:</strong> teste com logs reais, split por incidente, matriz de custo pré-registrada, Comparadores com o mesmo custo e contaminação declarada.</li>
             <li><strong>Reprodutível:</strong> código público, e dados e adaptadores públicos conforme a licença de cada Fonte.</li>
           </ul>
         </div>
         <div class="card">
+          <span class="dot c"></span>
           <h3>Mercado</h3>
           <ul>
             <li><strong>Custo:</strong> a US$ 0,11 por alerta e 10 mil alertas por dia, um agente de nuvem gasta cerca de US$ 400 mil por ano só em tokens. A conta é ilustrativa.</li>
@@ -712,13 +636,14 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
     </div>
   </section>
 
-  <!-- 8. Estado -->
+  <!-- 9. Estado -->
   <section id="estado">
     <div class="wrap">
-      <p class="kicker">8 · Onde estamos</p>
+      <p class="kicker"><b>9</b>Onde estamos</p>
       <h2>O que existe, o que falta e o que está em aberto</h2>
       <div class="grid g3">
         <div class="card">
+          <span class="dot r"></span>
           <h3>Pronto</h3>
           <ul>
             <li>Curadoria v12: 1.147 de treino, 177 de validação e 166 de teste.</li>
@@ -729,20 +654,20 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
           </ul>
         </div>
         <div class="card">
+          <span class="dot a"></span>
           <h3>Em andamento</h3>
           <ul>
             <li>Reprojeção da v12 no formato canônico: 421 Recortes reprojetados e 348 na fila de revisão.</li>
-            <li>Contrato v2 do Relato, em código.</li>
+            <li>Contrato v2 do Relato em código, com Cadeia de evidências, Handoff e Tier.</li>
             <li>SFT com Trajetórias derivadas.</li>
           </ul>
         </div>
         <div class="card">
+          <span class="dot c"></span>
           <h3>Em decisão</h3>
           <ul>
-            <li>SAPO ou GSPO no RL.</li>
-            <li>Escopo da reprodução do ALERT-BENCH.</li>
-            <li>Cadeia de evidências e Handoff para Tier 1 e Tier 2 no Relato.</li>
-            <li>Papel do Gemini ao lado da Referência de fronteira.</li>
+            <li>Papel do 26B-A4B: onde roda, em que GPU treina e como fica a base em 4 bits.</li>
+            <li>Quem faz o juiz do ExCyTIn e os moldes de injeção, agora que só o GPT fica na nuvem.</li>
           </ul>
         </div>
       </div>
@@ -752,21 +677,29 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
         <table>
           <thead><tr><th>Lugar</th><th>Uso</th></tr></thead>
           <tbody>
-            <tr><td>Google Colab, GPU L4</td><td>Números oficiais: SFT em QLoRA, com computação em BF16. Se o RL usa a mesma base em 4 bits está em decisão. A A100 entra quando a L4 faltar.</td></tr>
+            <tr><td>Google Colab, GPU L4</td><td>Números oficiais do E4B: SFT e RL em QLoRA, com computação em BF16. A A100 entra quando a L4 faltar.</td></tr>
+            <tr><td>Google Colab, GPU maior</td><td>Treino do 26B-A4B. A GPU depende de um teste de encaixe. <span class="tag open">Em decisão</span></td></tr>
             <tr><td>Google Colab, GPU T4</td><td>Só desenvolvimento.</td></tr>
             <tr><td>MacBook Pro M1 Max</td><td>QDoRA local, inferência, Ambiente de treino, recompensas e avaliação local.</td></tr>
             <tr><td>Hugging Face</td><td>Datasets e adaptadores públicos, cada Fonte conforme a licença.</td></tr>
-            <tr><td>APIs de nuvem</td><td>Só avaliação: a Referência de fronteira e o Gemini. Nenhuma saída delas entra no treino.</td></tr>
+            <tr><td>API da OpenAI</td><td>Só avaliação, com o GPT-6 Sol. Nenhuma saída dele entra no treino.</td></tr>
           </tbody>
         </table>
+      </div>
+      <div class="legend-tags">
+        <span class="tag ok">Decidido</span>
+        <span class="tag open">Em decisão</span>
+        <span class="tag measured">Medido</span>
+        <span class="tag ext">Publicado por outros</span>
+        <span class="tag hyp">Hipótese</span>
       </div>
     </div>
   </section>
 
-  <!-- 9. Referências -->
+  <!-- 10. Referências -->
   <section id="referencias">
     <div class="wrap prose">
-      <p class="kicker">9 · Referências</p>
+      <p class="kicker"><b>10</b>Referências</p>
       <h2>Fontes principais</h2>
       <p class="sub">As fichas completas, com o que foi conferido em cada fonte, estão em <a href="https://github.com/MathBorgess/soc-triage-lora-lab/tree/main/docs/pesquisa">docs/pesquisa</a>.</p>
       <ol class="refs">
@@ -783,7 +716,7 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
         <li>Debenedetti et al. (2025). Defeating Prompt Injections by Design (CaMeL). arXiv.</li>
         <li>Wan, Wallace, Shen e Klein (2023). Poisoning Language Models During Instruction Tuning. ICML 2023.</li>
         <li>OpenAI (2026). Expanding Daybreak as the cyber defense window narrows. <a href="https://openai.com/index/expanding-daybreak-as-the-cyber-defense-window-narrows/">openai.com</a></li>
-        <li>OpenAI. Preços da API, conferidos em 29/11/2026. <a href="https://developers.openai.com/api/docs/pricing">developers.openai.com</a></li>
+        <li>OpenAI. Modelo GPT-6 Sol, conferido em 29/11/2026. <a href="https://developers.openai.com/api/docs/models/gpt-6-sol">developers.openai.com</a></li>
       </ol>
     </div>
   </section>
@@ -807,9 +740,7 @@ custo  = média(chamadas_desnecessárias / 6, tokens_gerados / 1.024), no máxim
   } catch (e) {}
   btn.addEventListener("click", function () {
     var current = root.getAttribute("data-theme");
-    if (!current) {
-      current = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    }
+    if (!current) current = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     var next = current === "dark" ? "light" : "dark";
     root.setAttribute("data-theme", next);
     try { localStorage.setItem("tema", next); } catch (e) {}

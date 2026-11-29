@@ -1,8 +1,13 @@
 ---
-status: accepted
+status: superseded
 ---
 
 # O Gemini entra só na avaliação, pela Gemini API paga
+
+> **Superado em 29/11/2026.** O responsável decidiu usar apenas o GPT-6 Sol, pelo Daybreak, na
+> avaliação de nuvem ([emenda de 29/11 do ADR 0013](0013-sft-em-qlora-e-referencia-de-fronteira.md)).
+> Os usos 2 e 3 abaixo, o juiz do ExCyTIn e os moldes de injeção, serão decididos na rodada 12.
+> A proibição de usar saída de modelo de nuvem no treino continua valendo.
 
 Em 26/11/2026, o responsável liberou o Gemini e os créditos de Google Cloud do AI Pro, com os
 US$ 10 mensais gastos por inteiro (emenda 2 do ADR 0005), e aceitou usá-los só na avaliação.

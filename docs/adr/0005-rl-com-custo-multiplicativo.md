@@ -172,3 +172,31 @@ ferramentas precisam ser medidos quando o Ambiente de treino estiver pronto. Os 
 O responsável decidiu que os números oficiais do RL saem da montagem `bf16-hf` na L4, com geração
 pelo transformers. O vLLM só volta se uma A100 de 80 GB for alocada.
 
+
+## Emenda 8 de 29/11/2026: o algoritmo é o SAPO
+
+O responsável trocou o DAPO pelo SAPO (Gao et al., arXiv:2511.20347). Esta emenda substitui a
+emenda 4.
+
+- A loss segue a equação 5 do artigo, com τ+ de 1,0 e τ− de 1,05 e normalização por sequência.
+  No TRL 1.19.0, é o `loss_type="sapo"`.
+- Cada lote de rollout é dividido em 4 mini-lotes, como no artigo. Assim, cada geração alimenta 4
+  atualizações, e o portão suave do SAPO passa a atuar.
+- Continuam a exclusão das respostas cortadas da loss e a ausência de KL (`beta` 0).
+- O comprimento das respostas erradas é registrado a cada passo. Se ele crescer, a agregação muda
+  para a normalização por token, e a mudança é declarada no artigo.
+- O GSPO fica de fora, para não gastar um segundo treino de RL.
+
+## Emenda 9 de 29/11/2026: o RL usa a base em 4 bits
+
+Com o SFT em QLoRA ([ADR 0013](0013-sft-em-qlora-e-referencia-de-fronteira.md)), o responsável
+decidiu que o RL continua sobre a mesma base NF4, com computação em BF16. Assim, o adaptador não
+muda de base entre o SFT e o RL.
+
+- Esta emenda substitui a montagem `bf16-hf` da emenda 7 pela `4bit-hf`. Na L4, a `4bit-hf`
+  usou 15,5 GB e levou de 65 a 77 s por passo. A `bf16-hf` levou de 54 a 60 s.
+- Na emenda 6, "BF16" passa a significar computação em BF16. A comparação entre bases em 16 e em
+  4 bits fica no Run 3 da ablação.
+- O estudo compara três braços no Teste real: RL sem SFT, só SFT e SFT seguido de RL. As medidas
+  são o FPR no conjunto benigno e os malicious perdidos. O OpenSec (Barnes, 2026), em que um
+  modelo de 4B treinado direto por RL terminou com 70% de falso positivo, motiva o braço sem SFT.
