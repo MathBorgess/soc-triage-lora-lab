@@ -27,7 +27,7 @@ colab/01_rodar_encaixe.sh A100 runs/<execucao>/prompts.jsonl runs/<execucao>/a10
 A T4 não tem BF16 e tem 16 GB. Nela, só a montagem `4bit-hf` em FP16 faz sentido, sem vLLM:
 
 ```bash
-MODOS=4bit-hf REQUISITOS=requirements-t4.txt PRECISAO=fp16 colab/01_rodar_encaixe.sh T4 runs/<execucao>/prompts.jsonl runs/<execucao>/t4
+MODOS=4bit-hf REQUISITOS=requirements-hf.txt PRECISAO=fp16 colab/01_rodar_encaixe.sh T4 runs/<execucao>/prompts.jsonl runs/<execucao>/t4
 ```
 
 O arquivo de prompts tem uma linha JSON por prompt, com o campo `prompt` na forma de mensagens
@@ -79,3 +79,23 @@ respostas por prompt, recompensa variada e DAPO:
 - **Custo:** a rodada gastou 0,77 unidade. Os testes de 26/11 somaram 9,53 unidades, incluindo
   as falhas de conexão e de disparo já corrigidas no script.
 
+
+## Encaixe do 26B-A4B (ADR 0014)
+
+O mesmo script testa o MoE com `MODELO=26b-a4b`. Nele, a atenção e o MLP denso ficam em NF4. Os
+especialistas ficam em BF16, e o roteador fica fora da quantização e congelado. O LoRA entra nos
+especialistas pelo `target_parameters`. O RL usa SAPO, com 4 atualizações por geração:
+
+```bash
+MODOS=4bit-hf REQUISITOS=requirements-hf.txt MODELO=26b-a4b MIN_GPU_MIB=75000 TETO_UNIDADES=10 \
+  EXTRA="--passos 4 --mini-lotes 4 --loss sapo" \
+  colab/01_rodar_encaixe.sh G4 runs/<execucao>/prompts.jsonl runs/<execucao>/g4
+```
+
+- `MIN_GPU_MIB` encerra a VM antes de instalar se a GPU tiver menos de 75 GB, como a A100 de 40 GB.
+- `TETO_UNIDADES` lê a taxa no `colab usage` e encerra a VM antes de passar do teto.
+
+**Tentativa de 29/11/2026, às 22:33 UTC:**
+- a G4, a A100 com RAM alta e a A100 padrão responderam `503 Service Unavailable`;
+- nenhuma VM foi alocada, e nenhuma unidade foi gasta;
+- o caminho do MoE no script ainda não rodou numa GPU.

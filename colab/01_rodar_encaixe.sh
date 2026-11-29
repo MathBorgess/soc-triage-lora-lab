@@ -3,9 +3,11 @@
 # Uso: colab/01_rodar_encaixe.sh <GPU> <prompts.jsonl> <pasta-de-saida> [vllm_mem]
 # Variáveis opcionais: MODOS (lista), REQUISITOS (arquivo em colab/), PRECISAO (bf16 ou fp16),
 # HIGH_MEM (1 pede a VM com RAM alta), MAX_CONSULTAS (consultas de 60 s) e EXTRA (argumentos
-# repassados ao teste, como "--prompts-por-passo 2").
+# repassados ao teste, como "--prompts-por-passo 2"), MODELO (e4b ou 26b-a4b), MIN_GPU_MIB
+# (memória mínima da GPU; abaixo dela, a VM encerra antes de instalar) e TETO_UNIDADES (para de
+# consultar e encerra a VM antes de gastar esse total, pela taxa que o `colab usage` mostra).
 # Exemplo A100: colab/01_rodar_encaixe.sh A100 runs/<execucao>/prompts.jsonl runs/<execucao>/a100 0.5
-# Exemplo T4: MODOS=4bit-hf REQUISITOS=requirements-t4.txt PRECISAO=fp16 \
+# Exemplo T4: MODOS=4bit-hf REQUISITOS=requirements-hf.txt PRECISAO=fp16 \
 #   colab/01_rodar_encaixe.sh T4 runs/<execucao>/prompts.jsonl runs/<execucao>/t4
 #
 # Execuções longas pelo `colab exec` perdem a conexão. Por isso todo o trabalho roda na VM,
@@ -22,6 +24,9 @@ PRECISAO="${PRECISAO:-bf16}"
 HIGH_MEM="${HIGH_MEM:-0}"
 MAX_CONSULTAS="${MAX_CONSULTAS:-75}"
 EXTRA="${EXTRA:-}"
+MODELO="${MODELO:-e4b}"
+MIN_GPU_MIB="${MIN_GPU_MIB:-0}"
+TETO_UNIDADES="${TETO_UNIDADES:-}"
 SESSAO="encaixe"
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 
@@ -65,6 +70,14 @@ trap encerrar EXIT
 trap 'exit 143' TERM INT
 
 colab usage | tee "$SAIDA/usage-com-vm.txt"
+INICIO_VM=$(date +%s)
+LIMITE_S=""
+if [ -n "$TETO_UNIDADES" ]; then
+  taxa=$(sed -n 's/^Usage rate: \([0-9.]*\)\/hr.*/\1/p' "$SAIDA/usage-com-vm.txt" | head -1)
+  # Reserva 5 minutos para baixar os resultados e encerrar a VM.
+  LIMITE_S=$(python3 -c "t=float('${taxa:-0}' or 0); print(int(${TETO_UNIDADES}/t*3600-300) if t > 0 else '')")
+  log "taxa ${taxa:-?}/h; teto de $TETO_UNIDADES unidades; limite de ${LIMITE_S:-?} s"
+fi
 colab upload -s "$SESSAO" "$AQUI/00_teste_de_encaixe.py" /content/00_teste_de_encaixe.py
 colab upload -s "$SESSAO" "$AQUI/02_encaixe_na_vm.sh" /content/02_encaixe_na_vm.sh
 colab upload -s "$SESSAO" "$AQUI/$REQUISITOS" /content/requirements.txt
@@ -75,7 +88,7 @@ colab upload -s "$SESSAO" "$PROMPTS" /content/prompts.jsonl
 iniciado=0
 for tentativa in 1 2 3; do
   log "iniciando o trabalho desacoplado na VM (tentativa $tentativa)"
-  executar "!setsid nohup bash /content/02_encaixe_na_vm.sh '$MODOS' $PRECISAO $VLLM_MEM '$EXTRA' > /content/vm.log 2>&1 < /dev/null &" \
+  executar "!setsid nohup bash /content/02_encaixe_na_vm.sh '$MODOS' $PRECISAO $VLLM_MEM '$EXTRA' $MODELO $MIN_GPU_MIB > /content/vm.log 2>&1 < /dev/null &" \
     || log "o disparo perdeu a conexão"
   sleep 20
   if executar "!test -d /content/.iniciado && echo INICIADO" 2>&1 | grep -q INICIADO; then
@@ -92,6 +105,10 @@ falhas=0
 sem_estado=0
 for _ in $(seq 1 "$MAX_CONSULTAS"); do
   sleep 60
+  if [ -n "$LIMITE_S" ] && [ $(($(date +%s) - INICIO_VM)) -ge "$LIMITE_S" ]; then
+    log "teto de $TETO_UNIDADES unidades atingido; encerrando" | tee -a "$SAIDA/progresso.txt"
+    break
+  fi
   if ! estado=$(executar "!tail -n 2 /content/estado.txt; free -m | sed -n 2p; nvidia-smi --query-gpu=memory.used --format=csv,noheader" 2>&1); then
     falhas=$((falhas + 1))
     log "consulta falhou ($falhas)"
