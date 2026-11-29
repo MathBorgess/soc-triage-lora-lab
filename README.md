@@ -1,8 +1,12 @@
 # SOC Triage LoRA Lab
 
-Laboratório de fine-tuning com **Gemma 4 E4B-it em modo texto** para normalizar logs de SOC e
-atribuir veredito e severidade em JSON estrito. O [AGENTS.md](AGENTS.md) define a
-matriz de ablação, o contrato de dados e os critérios do estudo.
+**Página do projeto:** [mathborgess.github.io/soc-triage-lora-lab](https://mathborgess.github.io/soc-triage-lora-lab/).
+Ela explica o Guardião, como ele aprende e com quem ele se compara.
+
+Laboratório de fine-tuning com **Gemma 4 E4B-it em modo texto** para triar logs de SOC em JSON
+estrito. Ele tem duas partes: o estudo de ablação (contrato v1) e o Guardião, um agente local que
+consulta logs com Ferramentas de leitura e emite um Relato (contrato v2). O [AGENTS.md](AGENTS.md)
+define a matriz de ablação, o contrato de dados e os critérios do estudo.
 
 ## Fases
 
