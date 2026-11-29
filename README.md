@@ -3,20 +3,88 @@
 **Página do projeto:** [mathborgess.github.io/soc-triage-lora-lab](https://mathborgess.github.io/soc-triage-lora-lab/).
 Ela explica o Guardião, como ele aprende e com quem ele se compara.
 
-Laboratório de fine-tuning com **Gemma 4 E4B-it em modo texto** para triar logs de SOC em JSON
-estrito. Ele tem duas partes: o estudo de ablação (contrato v1) e o Guardião, um agente local que
-consulta logs com Ferramentas de leitura e emite um Relato (contrato v2). O [AGENTS.md](AGENTS.md)
-define a matriz de ablação, o contrato de dados e os critérios do estudo.
+Laboratório de fine-tuning do **Gemma 4 em modo texto** para triar logs de SOC em JSON estrito.
+Ele tem duas partes:
+- **Estudo de ablação (contrato v1).** Compara quantização, alvos LoRA e rank no E4B.
+- **Guardião (contrato v2).** Um agente que consulta logs com Ferramentas de leitura e emite um
+  Relato verificável. Ele é treinado por SFT e depois por RL com SAPO. Roda em dois trilhos: o
+  E4B denso, na máquina monitorada, e o 26B-A4B MoE, num Coletor dentro da organização.
 
-## Fases
+O [AGENTS.md](AGENTS.md) define o protocolo. As decisões estão em [docs/adr/](docs/adr/), e os
+termos no [GLOSSARY.md](GLOSSARY.md).
 
-| Fase | Entrega | Estado |
-| --- | --- | --- |
-| 1. Ambiente e Git | Python isolado por `uv`, MLX/Metal, `main` e exclusões de dados e pesos | Bootstrap validado no Apple Silicon |
-| 2. Scaffold | Schema Pydantic, prompt versionado, métricas, presets MLX e inspeção de tokens | Código disponível |
-| 3. Protocolo | Matriz, regras de curadoria, prevenção de vazamento e metodologia | Registrado em [AGENTS.md](AGENTS.md) |
-| 4. Validação | Metal, CLI LoRA, compatibilidade YAML, Ruff e pytest | Executada no bootstrap |
-| Sprint de dados e ablação | Curadoria, baseline, treinamento e avaliação | Depende da curadoria e aprovação do responsável |
+## Estado em 29/11/2026
+
+| Frente | Estado |
+| --- | --- |
+| Curadoria v12 | 1.490 exemplos (1.147 / 177 / 166), splits por incidente |
+| Run 0 (E4B sem treino) | Medido na validação: 80,2% de JSON válido, Macro-F1 0,33 |
+| Projetor, Ambiente de treino e 6 Ferramentas de leitura | Em código, com testes (`src/soc_triage/guardiao/`) |
+| Reprojeção da v12 para o contrato v2 | 421 Recortes reprojetados: 73 sem mudança e 348 na fila de revisão; 253 fora ([relatório](docs/curadoria/13-reprojecao-v2.md)) |
+| Contrato v2 do Relato | Decidido nos ADRs 0001, 0005 e 0008; ainda sem código |
+| Encaixe no Colab | E4B em 4 bits coube na L4 e na T4. O 26B-A4B tentou em 29/11, mas as GPUs grandes responderam 503 |
+| Treino do Guardião | Não começou |
+
+## Próximos passos
+
+Cada passo depende do anterior, salvo quando marcado como paralelo.
+
+**1. Revisar a fila da reprojeção (responsável).** Bloqueia todo o trilho do Guardião.
+- Decidir os 348 Recortes em `data/processed/guardiao-v2-r01/fila-de-revisao.csv`.
+- Decidir os 253 que ficaram fora (`fora-do-contrato.csv`): ganham um localizador ou entram como
+  perda.
+- Os arquivos ficam no Mac, fora do Git. O critério está no
+  [ADR 0012](docs/adr/0012-recorte-v2-no-formato-canonico.md).
+
+**2. Contrato v2 em código.** Pode começar em paralelo ao passo 1.
+- **Relato:** o schema Pydantic com Evidência, Cadeia de evidências, Handoff, Tier sugerido e
+  Hipótese de vulnerabilidade, mais o prompt v2 e os testes
+  ([emenda do ADR 0001](docs/adr/0001-guardiao-contrato-v2-sobre-recortes.md)).
+- **Validador e recompensa:**
+  - o portão: JSON válido, Evidência literal e Cadeia de evidências conferida;
+  - a Matriz de custo e o custo de investigação
+    ([ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md) e
+    [ADR 0008](docs/adr/0008-matriz-de-custo-e-peso-de-custo.md)).
+
+**3. Dataset v2 e Trajetórias derivadas.**
+- Montar os alvos de SFT por regras a partir dos Recortes revisados
+  ([ADR 0009](docs/adr/0009-sft-com-trajetorias-derivadas.md)).
+- Rodar `02_inspect_tokens.py` e exigir zero truncamentos.
+
+**4. SFT do E4B.**
+- **No Colab:** QLoRA na L4, com os números oficiais.
+- **No Mac:** QDoRA para iterar.
+
+**5. RL do E4B com SAPO, na mesma base em 4 bits.**
+- Três braços no Teste real: RL sem SFT, só SFT e SFT seguido de RL
+  ([emendas 8 e 9 do ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md)).
+
+**6. Comparações no Teste real.**
+- O Rival e os Comparadores.
+- Direct, ReAct e AIDA reimplementados com o Gemma local.
+- A Referência de fronteira: o `gpt-6-sol` no AIDA, com teto de US$ 75, mais US$ 25 para os
+  outros usos ([ADR 0013](docs/adr/0013-sft-em-qlora-e-referencia-de-fronteira.md)).
+- A chave da API fica só no Mac.
+
+**7. Trilho MoE (paralelo aos passos 4 a 6).**
+- Primeiro, o teste de encaixe. Ele só roda quando o responsável pedir:
+  `runs/2026-11-29-encaixe-moe/rodar.sh`, com teto de 10 unidades.
+- Depois, o SFT e um treino com SAPO.
+- Por fim, medir a perda do adaptador no GGUF do Coletor
+  ([ADR 0014](docs/adr/0014-moe-26b-a4b-num-coletor.md)).
+
+**8. Runtime agêntico.**
+- Diário de inferências, Reexecução, regras de Tier e Remessa.
+- Exportação para GGUF e Liberação assinada.
+- A ordem está no [desenho do runtime](docs/arquitetura/01-runtime-agentico.md#ordem-de-construção).
+
+**9. Ablação do contrato v1 (paralelo).**
+- Runs 1 a 4 no Colab com PEFT, na v12, conforme a matriz do [AGENTS.md](AGENTS.md).
+- O Run 0 da validação já existe.
+
+**10. Estudo com analistas (responsável, paralelo).**
+- Submeter o [protocolo do piloto](docs/estudo-com-analistas/01-protocolo-piloto.md) ao CEP.
+- Sem essa aprovação, o artigo não afirma redução de carga cognitiva.
 
 ## Validação local
 
@@ -180,6 +248,9 @@ O relatório usa 500 como meta do primeiro piloto e conta somente
 e evita misturar propostas com grupos ou incidentes reservados.
 
 ## Execução das rodadas
+
+Os números oficiais saem do Colab com PEFT, conforme o [AGENTS.md](AGENTS.md). O fluxo MLX abaixo
+serve para smoke tests, inferência local e QDoRA no Mac.
 
 Todas as rodadas usam a v12 (1.147 / 177 / 166 exemplos), o prompt `v1` e o template do Gemma com
 `enable_thinking=false`. A validação serve para depurar e escolher o ponto de parada. O **teste só
