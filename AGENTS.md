@@ -51,7 +51,8 @@ curará e aprovará os dados, os controles e as condições de treino antes da e
 
 O schema oficial do contrato v1 está em [schema.py](src/soc_triage/schema.py) e o prompt
 versionado em [prompts.py](src/soc_triage/prompts.py). O contrato v2 está definido no
-[ADR 0001](docs/adr/0001-guardiao-contrato-v2-sobre-recortes.md) e ainda não tem código.
+[ADR 0001](docs/adr/0001-guardiao-contrato-v2-sobre-recortes.md) e implementado em
+`src/soc_triage/guardiao/` (relato, portão, recompensa, Tier e prompt v2).
 Preserve os campos e enums de cada contrato. Quando uma mudança contratual for aprovada,
 atualize na mesma alteração os testes, o prompt, o script de curadoria e a versão dos datasets
 processados.
@@ -86,11 +87,14 @@ processados.
   smoke tests, inferência local e SFT local em QDoRA, com pico de RAM abaixo de
   aproximadamente 24 GB. O QDoRA do Mac não entra nas tabelas do artigo.
 - Todo o treino roda no Google Colab AI Pro, com TRL, PEFT e vLLM: a matriz de ablação e o SFT
-  e o RL do Guardião. O SFT e o RL do Guardião usam QLoRA, com a base em NF4, e o RL usa o SAPO
-  ([ADR 0013](docs/adr/0013-sft-em-qlora-e-referencia-de-fronteira.md)). Os números oficiais
+  e o RL do Guardião. O SFT e o RL do Guardião usam QLoRA, com a base em NF4. O RL do E4B usa o
+  DAPO, e o do 26B-A4B usa o SAPO ([ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md) e
+  [ADR 0013](docs/adr/0013-sft-em-qlora-e-referencia-de-fronteira.md)). O teste do
+  [ADR 0015](docs/adr/0015-tpu-v5e-com-tunix-para-o-e4b.md) mostrou que o treino do E4B não cabe
+  na TPU v5e-1 do Colab; o E4B segue na GPU. Os números oficiais
   saem todos da mesma GPU com computação em BF16: a L4, ou a A100 40 GB quando a L4 estiver
-  indisponível ou o modelo não couber. O 26B-A4B treina na G4 ou na A100 de 80 GB, com os
-  especialistas em BF16. A T4 serve só para
+  indisponível ou o modelo não couber. O 26B-A4B só é testado se uma A100 for alocada, com
+  os especialistas em BF16. A T4 serve só para
   desenvolvimento, com base em 4 bits e FP16. O Mac roda o Ambiente de treino, as recompensas,
   a avaliação local e os Comparadores locais
   ([ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md)). Mantenha scripts, notebooks e

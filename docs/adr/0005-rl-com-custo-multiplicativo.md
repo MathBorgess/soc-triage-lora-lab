@@ -200,3 +200,14 @@ muda de base entre o SFT e o RL.
 - O estudo compara três braços no Teste real: RL sem SFT, só SFT e SFT seguido de RL. As medidas
   são o FPR no conjunto benigno e os malicious perdidos. O OpenSec (Barnes, 2026), em que um
   modelo de 4B treinado direto por RL terminou com 70% de falso positivo, motiva o braço sem SFT.
+
+## Emenda 10 de 30/11/2026: DAPO no E4B
+
+O responsável decidiu voltar ao DAPO no E4B, porque ele é denso, e manter o SAPO só no 26B-A4B,
+que é MoE ([ADR 0014](0014-moe-26b-a4b-num-coletor.md)). Esta emenda substitui a emenda 8 no E4B.
+
+- No TRL, o DAPO segue a emenda 4.
+- No Tunix, o DAPO é o `algo_variant="dapo"`, que já vem pronto. O Tunix também implementa a
+  amostragem dinâmica do artigo do DAPO, que o TRL não tem. Isso ainda precisa ser conferido no
+  código antes do primeiro RL.
+- Os três braços da emenda 9 continuam: RL sem SFT, só SFT e SFT seguido de RL.
