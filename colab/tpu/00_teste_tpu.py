@@ -143,12 +143,17 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
     cpu = jax.devices("cpu")[0]
     malha_cpu = jax.sharding.Mesh(np.array([cpu]).reshape(1, 1), ("fsdp", "tp"))
     # O Tunix vem com remat desligado e cálculo em float32. Sem remat, o passo de treino pediu
-    # 43 GB de temporários na V5E1; o remat por bloco e o cálculo em BF16 cabem no chip.
+    # 43 GB de temporários na V5E1. O remat do Tunix roda dentro de jax.checkpoint, onde os
+    # parâmetros que o Qwix cria se perdem. Por isso o LoRA é aplicado com o remat desligado, e o
+    # remat só é ligado depois, para o treino.
     config_modelo = dataclasses.replace(
         gemma4_model.ModelConfig.gemma4_e4b_it(),
-        remat_config=getattr(gemma4_config.RematConfig, args.remat.upper()),
+        remat_config=gemma4_config.RematConfig.NONE,
         dtype=jnp.bfloat16 if args.calculo == "bf16" else jnp.float32,
         use_flash_attention=args.flash,
+    )
+    config_treino = dataclasses.replace(
+        config_modelo, remat_config=getattr(gemma4_config.RematConfig, args.remat.upper())
     )
     relatorio["config"] = {"remat": args.remat, "calculo": args.calculo, "flash": args.flash}
     inicio = time.monotonic()
@@ -193,6 +198,14 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
         sum(x.size for x in jax.tree_util.tree_leaves(lora)) / 1e6, 2
     )
     relatorio["memoria_apos_adaptador"] = memoria_tpu()
+    trocas = 0
+    for _, no in nnx.iter_graph(modelo):
+        if isinstance(no, nnx.Module) and isinstance(
+            getattr(no, "config", None), type(config_modelo)
+        ):
+            no.config = config_treino
+            trocas += 1
+    relatorio["modulos_com_remat"] = trocas
 
     def entrada(x: peft_trainer.TrainingInput):
         nao_pad = x.input_tokens != (tokenizer.pad_token_id or 0)
@@ -215,6 +228,10 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
         perdas = trainer.metrics_logger.get_metric_history(trainer.metrics_prefix, "loss", "train")
         relatorio["loss"] = [round(float(v), 4) for v in perdas]
         relatorio["nan_na_loss"] = any(math.isnan(float(v)) for v in perdas)
+        normas = trainer.metrics_logger.get_metric_history(
+            trainer.metrics_prefix, "grad_norm", "train"
+        )
+        relatorio["grad_norm"] = [round(float(v), 4) for v in normas]
     except Exception as erro:  # noqa: BLE001 - a falha vira dado do relatório
         relatorio["loss_erro"] = str(erro)[:500]
 
