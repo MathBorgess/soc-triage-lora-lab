@@ -356,6 +356,7 @@ def recolher(pasta, c):
 
 
 def encerrar(pasta, c):
+    resultados_recolhidos = False
     try:
         if c.get("anexada"):
             caminho = c["remoto"]
@@ -369,13 +370,17 @@ def encerrar(pasta, c):
             gravar(pasta, c)
         if c.get("alocada") or c.get("anexada"):
             recolher(pasta, c)
+            resultados_recolhidos = True
     finally:
-        preservar = c.get("preservar") or (c["modo"] == "smoke" and c.get("retorno") == 0)
+        preservar = c.get("preservar") or (
+            c["modo"] == "smoke" and c.get("retorno") == 0 and resultados_recolhidos
+        )
         if c.get("anexada") and preservar:
             if sessoes(c).get(c["endpoint"]) != c["sessao"]:
                 raise RuntimeError("Sessão a preservar ausente após a limpeza dos processos.")
             c["sessao_preservada"] = True
             c["fim_da_rodada"] = time.monotonic()
+            gravar(pasta, c)
             print(
                 "Sessão existente preservada. A VM continua consumindo unidades até o stop.",
                 flush=True,
@@ -385,6 +390,13 @@ def encerrar(pasta, c):
             parado = False
             for _ in range(3):
                 try:
+                    if c.get("anexada"):
+                        atuais = sessoes(c)
+                        if c["endpoint"] not in atuais:
+                            parado = True
+                            break
+                        if atuais[c["endpoint"]] != c["sessao"]:
+                            raise ValueError("O alias mudou de endpoint antes do stop.")
                     r = cli(c, "stop", "-s", c["sessao"], prazo=10, verificar=False)
                     atuais = sessoes(c)
                     resposta = "Session terminated" in r.stdout

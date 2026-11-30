@@ -78,6 +78,8 @@ elif verbo in {"exec", "ssh"}:
         print("INICIADO")
 elif verbo == "download":
     nome = Path(args[-2]).name
+    if os.environ.get("TROCAR_ALIAS_DOWNLOAD"):
+        estado.write_text("outro-alias")
     dados = b"adaptador-simulado"
     conteudos = {"metricas.json": b"{}", "config-efetiva.json": b"{}",
                  "predicoes-valid.jsonl": b"{}\n", "vm.log": b"simulado", "etapa": b"fim",
@@ -234,8 +236,42 @@ def test_ssh_na_sessao_existente(cli, tmp_path, modo, retorno, preservar, parou)
     assert not any("/content/sft/" in cmd for cmd in ssh)
     [controle] = (tmp_path / "runs").glob("*/controle.json")
     estado = json.loads(controle.read_text())
+    assert estado["processos_encerrados"]
     assert estado.get("stop_confirmado", False) == parou
     assert estado.get("sessao_preservada", False) != parou
+
+
+def test_teto_sem_tempo_para_upload_preserva_endpoint_autorizado(cli, tmp_path):
+    config = tmp_path / "alias.json"
+    config.write_text("{}")
+    (tmp_path / "sessao").write_text("alias-local")
+    opcoes = [
+        "--sessao-existente",
+        "alias-local",
+        "--config-colab",
+        str(config),
+        "--preservar-sessao",
+    ]
+    res, chamadas = cli(taxa="10000", opcoes=opcoes)
+    assert res.returncode != 0
+    assert not {"upload", "new", "stop"} & {c["verbo"] for c in chamadas}
+    [controle] = (tmp_path / "runs").glob("*/controle.json")
+    estado = json.loads(controle.read_text())
+    assert estado["processos_encerrados"] and estado["sessao_preservada"]
+
+
+def test_nao_para_alias_redefinido_durante_o_download(cli, tmp_path, monkeypatch):
+    config = tmp_path / "alias.json"
+    config.write_text("{}")
+    (tmp_path / "sessao").write_text("alias-local")
+    monkeypatch.setenv("TROCAR_ALIAS_DOWNLOAD", "1")
+    res, chamadas = cli(
+        modo="run2",
+        retorno=0,
+        opcoes=["--sessao-existente", "alias-local", "--config-colab", str(config)],
+    )
+    assert res.returncode != 0 and "alias mudou" in res.stderr
+    assert not any(c["verbo"] == "stop" for c in chamadas)
 
 
 # O worker substitui somente o Python da GPU. setsid, timeout, sinais, /proc e a limpeza são reais.
