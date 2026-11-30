@@ -129,7 +129,11 @@ def run0(tmp_path, monkeypatch):
     )
 
     def avaliar(base, tok, rows, output, *, batch_size):
-        assert base is modelo and tok is tokenizer and base.config.use_cache
+        if "run2-bf16" in sys.argv:
+            assert base.base_model is modelo
+        else:
+            assert base is modelo
+        assert tok is tokenizer and base.config.use_cache
         assert base.generation_config.eos_token_id == eos and batch_size == 4
         assert len(rows) == 177 and all(row == linha for row in rows)
         assert not (output / "adaptadores").exists()
@@ -204,3 +208,135 @@ def test_recusa_pesos_ausentes_incompativeis_ou_quantizados(run0, monkeypatch, f
     with pytest.raises(ValueError, match="incompatíveis|original em BF16"):
         sft.main()
     assert "avaliacao" not in eventos
+
+
+@pytest.fixture
+def run2_bf16(run0, tmp_path, monkeypatch):
+    sft, _, _, _, eventos = run0
+    pasta = tmp_path / "origem" / "saida" / "adaptadores" / "original"
+    pasta.mkdir(parents=True)
+    cfg = {
+        "peft_type": "LORA",
+        "task_type": "CAUSAL_LM",
+        "r": 32,
+        "lora_alpha": 64,
+        "base_model_name_or_path": ORIGEM,
+        "revision": REVISAO,
+        "rank_pattern": {},
+        "alpha_pattern": {},
+        "use_dora": False,
+        "use_rslora": False,
+        "inference_mode": True,
+        "init_lora_weights": True,
+        "target_modules": sorted({k.split(".")[-1] for k in sft.CHAVES}),
+    }
+    (pasta / "adapter_config.json").write_text(json.dumps(cfg))
+    (pasta / "adapter_model.safetensors").write_bytes(b"pesos-locais-da-fixture")
+    hashes = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in pasta.iterdir()}
+    manifesto = {
+        "sha256_arquivos": hashes,
+        "sha256_tar": "0" * 64,
+        "remoto": "/content/sft-run2-origem",
+    }
+    (tmp_path / "origem-adaptador.json").write_text(json.dumps(manifesto))
+    monkeypatch.chdir(tmp_path)
+    args = ["run2-bf16" if arg == "run0" else arg for arg in sys.argv]
+    monkeypatch.setattr(sys, "argv", [*args, "--adaptador", str(pasta)])
+
+    class Adaptado:
+        def __init__(self, base):
+            self.base_model = base
+            self.config = base.config
+            self.generation_config = base.generation_config
+
+        def eval(self):
+            eventos.append("eval_congelado")
+            return self
+
+        def parameters(self):
+            return iter([SimpleNamespace(requires_grad=False)])
+
+    class PeftModel:
+        @classmethod
+        def from_pretrained(cls, base, p, *, is_trainable, local_files_only):
+            assert p == str(pasta) and is_trainable is False and local_files_only
+            eventos.append("adaptador")
+            return Adaptado(base)
+
+    monkeypatch.setitem(sys.modules, "peft", SimpleNamespace(PeftModel=PeftModel))
+    return pasta, manifesto
+
+
+def test_run2_bf16_avalia_adaptador_congelado_na_mesma_validacao(run0, run2_bf16):
+    sft, valid, saida, digest, eventos = run0
+    pasta, manifesto = run2_bf16
+    sft.main()
+    registro = json.loads((saida / "config-efetiva.json").read_text())
+    assert eventos == [
+        42,
+        "tokenizer",
+        "original",
+        "congelado",
+        "adaptador",
+        "eval_congelado",
+        "avaliacao",
+    ]
+    assert registro["origem_adaptador"] == {"pasta": str(pasta), **manifesto}
+    assert registro["adapter_sha256"] == manifesto["sha256_arquivos"]["adapter_model.safetensors"]
+    assert (
+        registro["sha256"]["adapter_config.json"]
+        == manifesto["sha256_arquivos"]["adapter_config.json"]
+    )
+    assert (
+        registro["mapeamento"]["max_steps"] == 0
+        and registro["mapeamento"]["adaptador"] == "original"
+    )
+    assert registro["model"] == ORIGEM and registro["source_revision"] == REVISAO
+    assert registro["data"]["valid"] == {"path": str(valid), "sha256": digest}
+    assert (
+        set(registro["inspecao"]) == {"valid"} and registro["inspecao"]["valid"]["exemplos"] == 177
+    )
+    assert registro["generation"]["max_tokens"] == 512 and registro["generation_eos"] == [
+        1,
+        106,
+        50,
+    ]
+    assert (
+        registro["adapter_r"] == 32
+        and registro["adapter_lora_alpha"] == 64
+        and registro["adapter_escala"] == 2
+    )
+    assert registro["pico_cuda_bytes"] == 15000 and registro["tempo_total_s"] >= 0
+    assert registro["segundos_carregar_adaptador"] >= 0 and "treino" not in registro
+
+
+@pytest.mark.parametrize(
+    "campo,valor",
+    [
+        ("r", 16),
+        ("lora_alpha", 32),
+        ("revision", "outra"),
+        ("base_model_name_or_path", "residuo"),
+        ("init_lora_weights", "pissa"),
+        ("use_rslora", True),
+    ],
+)
+def test_recusa_config_incompativel_antes_da_carga(run0, run2_bf16, campo, valor):
+    sft, *_, eventos = run0
+    pasta, _ = run2_bf16
+    arq = pasta / "adapter_config.json"
+    cfg = json.loads(arq.read_text())
+    cfg[campo] = valor
+    arq.write_text(json.dumps(cfg))
+    with pytest.raises(ValueError, match="incompatível"):
+        sft.main()
+    assert "original" not in eventos
+
+
+def test_recusa_sha256_adaptador_divergente(run0, run2_bf16):
+    sft, *_, eventos = run0
+    pasta, _ = run2_bf16
+    (pasta / "adapter_model.safetensors").write_bytes(b"truncado")
+    with pytest.raises(ValueError, match="SHA-256 do adaptador"):
+        sft.main()
+    assert "original" not in eventos

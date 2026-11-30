@@ -2,10 +2,13 @@
 
 import fcntl
 import hashlib
+import importlib.util
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 import textwrap
 from pathlib import Path
 
@@ -47,6 +50,8 @@ if verbo == "upload":
                 )
         elif arquivo.is_file():
             evento["sentinela"] = b"CONTEUDO-PRIVADO-DO-HOLDOUT" in arquivo.read_bytes()
+    if os.environ.get("TROCAR_ALIAS_UPLOAD"):
+        estado.write_text("outro-alias")
     evento["diretorios"] = [s for s in args[1:] if Path(s).is_dir()]
 with (pasta/"chamadas.jsonl").open("a") as f:
     f.write(json.dumps(evento) + "\n")
@@ -194,6 +199,106 @@ def opcoes_run0(tmp_path):
     config.write_text("{}")
     (tmp_path / "sessao").write_text("alias-local")
     return ["--sessao-existente", "alias-local", "--config-colab", str(config)]
+
+
+PESOS_FIXTURE = {"adapter_config.json": b'{"r":32}', "adapter_model.safetensors": b"pesos"}
+
+
+@pytest.fixture
+def origem_run2(tmp_path):
+    pasta = tmp_path / "rodada-origem"
+    pasta.mkdir()
+    controle = {
+        "modo": "run2",
+        "retorno": 0,
+        "anexada": True,
+        "processos_encerrados": True,
+        "sessao_preservada": True,
+        "endpoint": "endpoint-simulado",
+        "remoto": "/content/sft-run2-abcdef012345",
+    }
+    (pasta / "controle.json").write_text(json.dumps(controle))
+    valid = tmp_path / "splits/valid.jsonl"
+    preset = RAIZ / "configs/mlx/run2_qlora_all_linear.yaml"
+    hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (valid, preset)}
+    config = {"modo": "run2", "etapa": "concluido", "treino": {"updates": 125}, "sha256": hashes}
+    (pasta / "config-efetiva.json").write_text(json.dumps(config))
+    (pasta / "metricas.json").write_text(json.dumps({"valid": {"examples": 177}}))
+    (pasta / "predicoes-valid.jsonl").write_text("{}\n" * 177)
+    arq = pasta / "adaptadores.tar.gz"
+    with tarfile.open(arq, "w:gz") as pacote:
+        for nome, dados in PESOS_FIXTURE.items():
+            membro = tarfile.TarInfo("adaptadores/original/" + nome)
+            membro.size = len(dados)
+            pacote.addfile(membro, io.BytesIO(dados))
+    (pasta / "adaptadores.sha256").write_text(
+        f"{hashlib.sha256(arq.read_bytes()).hexdigest()}  adaptadores.tar.gz\n"
+    )
+    return pasta
+
+
+@pytest.mark.parametrize("falha", ["tar", "pasta_remota", "etapa", "endpoint", "remapeado"])
+def test_avaliacao_convertida_recusa_origem_ou_endpoint(
+    cli, tmp_path, origem_run2, monkeypatch, falha
+):
+    if falha == "tar":
+        (origem_run2 / "adaptadores.tar.gz").write_bytes(b"dados diferentes")
+    elif falha == "remapeado":
+        monkeypatch.setenv("TROCAR_ALIAS_UPLOAD", "1")
+    else:
+        arquivo = "config-efetiva.json" if falha == "etapa" else "controle.json"
+        caminho = origem_run2 / arquivo
+        dados = json.loads(caminho.read_text())
+        chave, valor = {
+            "etapa": ("etapa", "treinando"),
+            "pasta_remota": ("remoto", "/content/../x"),
+            "endpoint": ("endpoint", "outra-sessao"),
+        }[falha]
+        dados[chave] = valor
+        caminho.write_text(json.dumps(dados))
+    opcoes = [*opcoes_run0(tmp_path), "--origem-run2", str(origem_run2)]
+    res, chamadas = cli(modo="run2-bf16", teto="2", retorno=0, opcoes=opcoes)
+    assert res.returncode != 0
+    assert not any(c["verbo"] == "stop" or "--lancar" in " ".join(c["args"]) for c in chamadas)
+    if falha != "remapeado":
+        assert not any(c["verbo"] == "upload" for c in chamadas)
+
+
+def test_avaliacao_convertida_usa_apenas_hashes_locais_e_confere_arquivos_remotos(
+    cli, tmp_path, origem_run2
+):
+    opcoes = [*opcoes_run0(tmp_path), "--origem-run2", str(origem_run2)]
+    res, chamadas = cli(modo="run2-bf16", teto="2", retorno=0, opcoes=opcoes)
+    assert res.returncode == 0, res.stderr
+    [upload] = [c for c in chamadas if c["verbo"] == "upload"]
+    assert [n for n in upload["conteudo"] if n.startswith("dados/")] == ["dados/valid.jsonl"]
+    assert not any(n.endswith((".safetensors", ".tar.gz")) for n in upload["conteudo"])
+    assert "origem-adaptador.json" in upload["conteudo"]
+    assert not any("adaptador" in c["args"][-2] for c in chamadas if c["verbo"] == "download")
+    [pasta] = (tmp_path / "runs").glob("*sft-run2-bf16*")
+    assert json.loads((pasta / "controle.json").read_text())["stop_confirmado"]
+    assert (pasta / "resultados.sha256").is_file()
+    manifesto = pasta / "origem-adaptador.json"
+    origem = json.loads(manifesto.read_text())
+    assert origem["sha256_arquivos"] == {
+        n: hashlib.sha256(v).hexdigest() for n, v in PESOS_FIXTURE.items()
+    }
+    remoto = tmp_path.resolve() / Path(origem["remoto"]).name / "saida/adaptadores/original"
+    remoto.mkdir(parents=True)
+    for nome, dados in PESOS_FIXTURE.items():
+        (remoto / nome).write_bytes(dados)
+    spec = importlib.util.spec_from_file_location("lancador_vm", RAIZ / "colab/sft/lancador.py")
+    lancador = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lancador)
+    assert lancador.conferir_adaptador_na_vm(manifesto, tmp_path.resolve()) == remoto
+    arquivo = remoto / "adapter_model.safetensors"
+    arquivo.write_bytes(b"outros pesos remotos")
+    with pytest.raises(ValueError, match="divergiu"):
+        lancador.conferir_adaptador_na_vm(manifesto, tmp_path.resolve())
+    arquivo.unlink()
+    arquivo.symlink_to(remoto / "adapter_config.json")
+    with pytest.raises(ValueError, match="divergiu"):
+        lancador.conferir_adaptador_na_vm(manifesto, tmp_path.resolve())
 
 
 @pytest.mark.parametrize("preservar", [True, False])
@@ -412,8 +517,11 @@ def test_stream_truncado_sem_prazo_para_42_partes(cli, tmp_path, monkeypatch):
     assert not (pasta / "adaptadores.tar.gz").exists()
 
 
-@pytest.mark.parametrize("saida", ["completa", "incompleta", "adaptadores", "treino"])
-def test_worker_run0_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, saida):
+@pytest.mark.parametrize(
+    "saida", ["completa", "incompleta", "adaptadores", "treino", "convertido", "origem_adulterada"]
+)
+def test_worker_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, saida):
+    modo = "run2-bf16" if saida in {"convertido", "origem_adulterada"} else "run0"
     (tmp_path / "na_vm.sh").write_bytes((RAIZ / "colab/sft/na_vm.sh").read_bytes())
     dados = tmp_path / "dados"
     dados.mkdir()
@@ -427,6 +535,33 @@ def test_worker_run0_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, said
     gpu = binarios / "nvidia-smi"
     gpu.write_text("#!/bin/sh\necho 'NVIDIA L4'\n")
     gpu.chmod(0o755)
+    adaptador = tmp_path.resolve() / "sft-run2-abcdef012345/saida/adaptadores/original"
+    if modo == "run2-bf16":
+        adaptador.mkdir(parents=True)
+        for nome, conteudo in PESOS_FIXTURE.items():
+            (adaptador / nome).write_bytes(conteudo)
+        if saida == "origem_adulterada":
+            (adaptador / "adapter_config.json").write_bytes(b"alterado")
+        manifesto = {
+            "remoto": "/content/sft-run2-abcdef012345",
+            "sha256_arquivos": {n: hashlib.sha256(v).hexdigest() for n, v in PESOS_FIXTURE.items()},
+        }
+        (tmp_path / "origem-adaptador.json").write_text(json.dumps(manifesto))
+        # Chama a mesma conferência da VM com a raiz temporária da fixture.
+        (tmp_path / "lancador.py").write_bytes((RAIZ / "colab/sft/lancador.py").read_bytes())
+        py3 = binarios / "python3"
+        py3.write_text(
+            f"#!{sys.executable}\n"
+            + textwrap.dedent("""
+            import sys
+            from pathlib import Path
+            sys.path.insert(0, str(Path.cwd()))
+            from lancador import conferir_adaptador_na_vm
+            assert sys.argv[1:] == ["lancador.py", "conferir-adaptador"]
+            print(conferir_adaptador_na_vm(Path("origem-adaptador.json"), Path.cwd()))
+        """)
+        )
+        py3.chmod(0o755)
     python = binarios / "python"
     python.write_text(
         f"#!{sys.executable}\n"
@@ -438,9 +573,11 @@ def test_worker_run0_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, said
 
             if sys.argv[1:3] == ["-m", "pip"]:
                 sys.exit(0)
+            modo = os.environ["MODO_TESTADO"]
+            extra = ["--adaptador", os.environ["ADAPTADOR_TESTADO"]] if modo == "run2-bf16" else []
             assert sys.argv[1:] == [
-                "-u", "00_sft_peft.py", "--modo", "run0", "--preset", "presets/fixture.yaml",
-                "--dados", "dados", "--saida", "saida",
+                "-u", "00_sft_peft.py", "--modo", modo, "--preset", "presets/fixture.yaml",
+                "--dados", "dados", "--saida", "saida", *extra,
             ]
             Path("worker-executado").touch()
             for nome in ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl"):
@@ -457,17 +594,28 @@ def test_worker_run0_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, said
         **os.environ,
         "PATH": str(binarios) + os.pathsep + os.environ["PATH"],
         "SAIDA_SIMULADA": saida,
+        "MODO_TESTADO": modo,
+        "ADAPTADOR_TESTADO": str(adaptador),
     }
     res = subprocess.run(
-        ["bash", str(tmp_path / "na_vm.sh"), "run0"], env=env, timeout=10, check=False
+        ["bash", str(tmp_path / "na_vm.sh"), modo], env=env, timeout=10, check=False
     )
-    esperado = {"completa": 0, "incompleta": 65, "adaptadores": 65, "treino": 64}[saida]
+    esperado = {
+        "completa": 0,
+        "incompleta": 65,
+        "adaptadores": 65,
+        "treino": 64,
+        "convertido": 0,
+        "origem_adulterada": 1,
+    }[saida]
     assert res.returncode == esperado
     assert (tmp_path / "retorno").read_text().strip() == str(esperado)
-    assert (tmp_path / "worker-executado").exists() == (saida != "treino")
+    assert (tmp_path / "worker-executado").exists() == (
+        saida not in {"treino", "origem_adulterada"}
+    )
     assert not list(tmp_path.glob("adaptador*"))
     manifesto = tmp_path / "resultados.sha256"
-    if saida == "completa":
+    if esperado == 0:
         linhas = manifesto.read_text().splitlines()
         for linha in linhas:
             digest, nome = linha.split("  ")

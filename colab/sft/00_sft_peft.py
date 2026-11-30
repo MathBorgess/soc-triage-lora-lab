@@ -21,12 +21,13 @@ CHAVES = {"self_attn." + p + "_proj" for p in ("q", "k", "v", "o")} | {
     "mlp." + p + "_proj" for p in ("gate", "up", "down")
 }
 PACOTES = ("torch", "transformers", "peft", "bitsandbytes", "accelerate", "datasets", "trl")
+MODOS_AVALIACAO = ("run0", "run2-bf16")
 # Referência do Run 0 MLX em runs/run0-valid-v12/config-efetiva.json.
 VALID_V12_SHA256 = "67639bb399077c05b4e667c194155ac420b284de4b2a8d8188f51eb9e09dde19"
 
 
 def mapear(preset, modo, checkpointing=False):
-    if modo == "run0":
+    if modo in MODOS_AVALIACAO:
         if checkpointing:
             raise ValueError("Checkpointing exige uma rodada de treino.")
         return {
@@ -36,7 +37,7 @@ def mapear(preset, modo, checkpointing=False):
             "quantizacao": "bf16",
             "enable_thinking": False,
             "max_seq_length": 1024,
-            "adaptador": None,
+            "adaptador": "original" if modo == "run2-bf16" else None,
             "max_steps": 0,
         }
     lora = preset["lora_parameters"]
@@ -392,19 +393,63 @@ def treinar(args, tokenizer, dados, plano, residuo, adaptadores, estado):
     return modelo
 
 
-def avaliar_run0(args, estado, plano, tokenizer, valid, inicio):
+def inspecionar_adaptador_convertido(pasta, plano):
+    if pasta.is_symlink() or not pasta.is_dir():
+        raise ValueError("Diretório local do adaptador convertido inválido.")
+    hashes = {}
+    for nome in ("adapter_config.json", "adapter_model.safetensors"):
+        caminho = pasta / nome
+        if caminho.is_symlink() or not caminho.is_file():
+            raise ValueError(f"Arquivo do adaptador ausente ou simbólico: {nome}")
+        with caminho.open("rb") as f:
+            hashes[nome] = hashlib.file_digest(f, "sha256").hexdigest()
+    config = json.loads((pasta / "adapter_config.json").read_text())
+    esperado = {
+        "peft_type": "LORA",
+        "task_type": "CAUSAL_LM",
+        "r": 32,
+        "lora_alpha": 64,
+        "base_model_name_or_path": plano["modelo"],
+        "revision": plano["revisao"],
+        "init_lora_weights": True,
+        "inference_mode": True,
+        "use_dora": False,
+        "use_rslora": False,
+        "rank_pattern": {},
+        "alpha_pattern": {},
+    }
+    if any(config.get(k) != v for k, v in esperado.items()) or set(
+        config.get("target_modules", [])
+    ) != {chave.split(".")[-1] for chave in CHAVES}:
+        raise ValueError(
+            "Base, revisão ou configuração incompatível com o adaptador convertido do Run 2."
+        )
+    origem = {"pasta": str(pasta), "sha256_arquivos": hashes}
+    manifesto = Path("origem-adaptador.json")
+    if manifesto.is_file():
+        registro = json.loads(manifesto.read_text())
+        if registro["sha256_arquivos"] != hashes:
+            raise ValueError("SHA-256 do adaptador divergiu da rodada de origem.")
+        origem.update(remoto=registro["remoto"], sha256_tar=registro["sha256_tar"])
+    return origem
+
+
+def avaliar_bf16(args, estado, plano, tokenizer, valid, inicio):
     import torch
     from avaliacao import MAX_NOVOS_TOKENS, avaliar
     from huggingface_hub import hf_hub_download
 
     from soc_triage.prompts import PROMPT_VERSION
 
+    convertido = args.modo == "run2-bf16"
+    if convertido:
+        estado["origem_adaptador"] = inspecionar_adaptador_convertido(args.adaptador, plano)
     fase(estado, args.saida, "carregar_original_bf16")
     torch.cuda.reset_peak_memory_stats()
     t = time.monotonic()
     modelo = carregar_base_de_texto(plano, estado)
     if modelo.dtype != torch.bfloat16 or getattr(modelo, "is_quantized", False):
-        raise ValueError("O Run 0 exige o decodificador original em BF16.")
+        raise ValueError("A avaliação exige o decodificador original em BF16.")
     modelo.requires_grad_(False)
     modelo.config.use_cache = True
     torch.cuda.synchronize()
@@ -446,6 +491,30 @@ def avaliar_run0(args, estado, plano, tokenizer, valid, inicio):
             }
         },
     )
+    if convertido:
+        from peft import PeftModel
+
+        fase(estado, args.saida, "carregar_adaptador_convertido")
+        t = time.monotonic()
+        modelo = PeftModel.from_pretrained(
+            modelo, str(args.adaptador), is_trainable=False, local_files_only=True
+        )
+        modelo.eval()
+        if any(p.requires_grad for p in modelo.parameters()):
+            raise ValueError("O adaptador convertido ou a base permaneceu treinável.")
+        torch.cuda.synchronize()
+        hashes = estado["origem_adaptador"]["sha256_arquivos"]
+        estado["sha256"].update(hashes)
+        estado.update(
+            adapter_path=str(args.adaptador),
+            adapter_sha256=hashes["adapter_model.safetensors"],
+            classe_com_adaptador=type(modelo).__name__,
+            adapter_r=32,
+            adapter_lora_alpha=64,
+            adapter_escala=2,
+            segundos_carregar_adaptador=time.monotonic() - t,
+            pico_cuda_ate_carga_bytes=torch.cuda.max_memory_allocated(),
+        )
     fase(estado, args.saida, "geracao_gulosa_validacao")
     resultado = avaliar(modelo, tokenizer, valid, args.saida, batch_size=4)
     estado["segundos_avaliacao"] = resultado["resources"]["wall_seconds"]
@@ -465,16 +534,19 @@ def executar(args, estado):
     inicio = time.monotonic()
     preset = yaml.safe_load(args.preset.read_text())
     plano = mapear(preset, args.modo, args.checkpointing)
-    if args.modo in ("run0", "run2") and args.preset.stem != "run2_qlora_all_linear":
+    apenas_avaliacao = args.modo in MODOS_AVALIACAO
+    if (apenas_avaliacao or args.modo == "run2") and args.preset.stem != "run2_qlora_all_linear":
         raise ValueError(f"O modo {args.modo} exige o preset do Run 2.")
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False):
         raise ValueError("A ablação requer GPU com computação BF16.")
     set_seed(plano["seed"])
     pacotes = (
         ("torch", "transformers", "accelerate", "huggingface-hub", "pydantic", "scikit-learn")
-        if args.modo == "run0"
+        if apenas_avaliacao
         else PACOTES
     )
+    if args.modo == "run2-bf16":
+        pacotes += ("peft",)
     estado.update(
         preset=preset,
         mapeamento=plano,
@@ -490,16 +562,16 @@ def executar(args, estado):
     if tokenizer.pad_token_id is None:
         raise ValueError("Tokenizer do E4B sem pad_token_id")
     tokenizados = {}
-    for split in ("valid",) if args.modo == "run0" else ("train", "valid"):
+    for split in ("valid",) if apenas_avaliacao else ("train", "valid"):
         caminho = args.dados / f"{split}.jsonl"
         bruto = caminho.read_bytes()
         estado["sha256"][caminho.name] = hashlib.sha256(bruto).hexdigest()
         linhas = [json.loads(l) for l in bruto.splitlines() if l.strip()]
-        if args.modo == "run0" and (
+        if apenas_avaliacao and (
             len(linhas) != 177 or estado["sha256"][caminho.name] != VALID_V12_SHA256
         ):
             raise ValueError(
-                "O Run 0 exige os 177 exemplos da validação v12 com o SHA-256 da referência MLX."
+                "A avaliação exige os 177 exemplos da validação v12 com o SHA-256 da referência MLX."
             )
         tokenizados[split], estado["inspecao"][split] = inspecionar(
             tokenizer, linhas, plano["max_seq_length"]
@@ -513,8 +585,8 @@ def executar(args, estado):
         for i in estado["inspecao"].values()
     ):
         raise ValueError("Falha na inspeção dos splits do SFT. Veja as contagens por split.")
-    if args.modo == "run0":
-        avaliar_run0(args, estado, plano, tokenizer, valid_original, inicio)
+    if apenas_avaliacao:
+        avaliar_bf16(args, estado, plano, tokenizer, valid_original, inicio)
         return
     adaptadores = args.saida / "adaptadores"
     adaptadores.mkdir()
@@ -608,9 +680,12 @@ def main():
     p.add_argument("--preset", type=Path, required=True)
     p.add_argument("--dados", type=Path, required=True)
     p.add_argument("--saida", type=Path, required=True)
-    p.add_argument("--modo", choices=["smoke", "run0", "run2", "completo"], required=True)
+    p.add_argument("--modo", choices=["smoke", *MODOS_AVALIACAO, "run2", "completo"], required=True)
+    p.add_argument("--adaptador", type=Path)
     p.add_argument("--checkpointing", action="store_true")
     args = p.parse_args()
+    if (args.modo == "run2-bf16") != (args.adaptador is not None):
+        p.error("--adaptador é obrigatório e exclusivo do modo run2-bf16.")
     args.saida.mkdir(parents=True, exist_ok=True)
     estado = {"modo": args.modo, "etapa": "inicio"}
     with (args.saida / "config-efetiva.json").open("x") as arquivo:

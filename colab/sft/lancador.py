@@ -17,7 +17,9 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parents[1]
-LIMITE = {"smoke": 0.49, "run2": 6.0, "run0": 2.0}
+LIMITE = {"smoke": 0.49, "run2": 6.0, "run0": 2.0, "run2-bf16": 2.0}
+AVALIACOES = {"run0", "run2-bf16"}
+ARQUIVOS_ORIGINAL = ("adapter_config.json", "adapter_model.safetensors")
 RESULTADOS = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
 RESERVA_STOP = 75
 INTERVALO_SALDO = 20
@@ -35,6 +37,79 @@ def gravar(pasta, dados):
     tmp.replace(arq)
 
 
+def hash_arquivo(caminho):
+    with caminho.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def origem_run2(pasta, valid, preset):
+    controle = json.loads((pasta / "controle.json").read_text())
+    config = json.loads((pasta / "config-efetiva.json").read_text())
+    metricas = json.loads((pasta / "metricas.json").read_text())
+    remoto = controle.get("remoto", "")
+    if (
+        controle.get("modo") != "run2"
+        or controle.get("retorno") != 0
+        or not all(
+            controle.get(k)
+            for k in ("anexada", "processos_encerrados", "sessao_preservada", "endpoint")
+        )
+        or controle.get("stop_confirmado")
+        or not re.fullmatch(r"/content/sft-run2-[0-9a-f]{12}", remoto)
+        or config.get("modo") != "run2"
+        or config.get("etapa") != "concluido"
+        or config.get("treino", {}).get("updates") != 125
+        or metricas.get("valid", {}).get("examples") != 177
+    ):
+        raise ValueError("Origem do Run 2 incompleta ou sem sessão preservada.")
+    with (pasta / "predicoes-valid.jsonl").open("rb") as f:
+        if sum(1 for linha in f if linha.strip()) != 177:
+            raise ValueError("Predições incompletas na origem do Run 2.")
+    for caminho in (valid, preset):
+        if config["sha256"].get(caminho.name) != hash_arquivo(caminho):
+            raise ValueError("O preset e a validação devem ser os usados no Run 2.")
+    arq = pasta / "adaptadores.tar.gz"
+    manifesto = (pasta / "adaptadores.sha256").read_text().strip()
+    esperado = re.fullmatch(r"([a-f0-9]{64})\s+adaptadores\.tar\.gz", manifesto)
+    if not esperado or hash_arquivo(arq) != esperado[1]:
+        raise ValueError("SHA-256 do arquivo de adaptadores da origem divergiu.")
+    nomes = {f"adaptadores/original/{nome}": nome for nome in ARQUIVOS_ORIGINAL}
+    hashes = {}
+    # Releia apenas os membros de nomes fixos, sem extrair o arquivo no disco.
+    with tarfile.open(arq, "r|gz") as pacote:
+        for membro in pacote:
+            nome = nomes.get(membro.name)
+            if nome:
+                if nome in hashes or not membro.isfile() or not membro.size:
+                    raise ValueError("Membro do adaptador convertido inválido ou duplicado.")
+                with pacote.extractfile(membro) as f:
+                    hashes[nome] = hashlib.file_digest(f, "sha256").hexdigest()
+    if hashes.keys() != set(ARQUIVOS_ORIGINAL):
+        raise ValueError("Pesos ou configuração do adaptador convertido ausentes.")
+    return controle["endpoint"], {
+        "remoto": remoto,
+        "sha256_tar": esperado[1],
+        "sha256_arquivos": hashes,
+    }
+
+
+def conferir_adaptador_na_vm(manifesto, raiz=Path("/content")):
+    """A raiz da VM é fixa no executável. O teste usa um diretório temporário."""
+    origem = json.loads(manifesto.read_text())
+    remoto = origem.get("remoto", "")
+    if not re.fullmatch(r"/content/sft-run2-[0-9a-f]{12}", remoto):
+        raise ValueError("Caminho remoto do Run 2 inválido.")
+    pasta = raiz / Path(remoto).name / "saida/adaptadores/original"
+    hashes = origem["sha256_arquivos"]
+    if pasta.resolve(strict=True) != pasta or set(hashes) != set(ARQUIVOS_ORIGINAL):
+        raise ValueError("Diretório remoto ou manifesto do adaptador inválido.")
+    for nome in ARQUIVOS_ORIGINAL:
+        arq = pasta / nome
+        if arq.is_symlink() or not arq.is_file() or hash_arquivo(arq) != hashes[nome]:
+            raise ValueError(f"Arquivo do adaptador divergiu na VM: {nome}.")
+    return pasta
+
+
 def preparar(sessao, argumentos):
     parser = argparse.ArgumentParser()
     parser.add_argument("modo", choices=LIMITE)
@@ -43,14 +118,17 @@ def preparar(sessao, argumentos):
     parser.add_argument(
         "--preset", type=Path, default=REPO / "configs/mlx/run2_qlora_all_linear.yaml"
     )
+    parser.add_argument("--origem-run2", type=Path)
     parser.add_argument("--checkpointing", action="store_true")
     parser.add_argument("--sessao-existente")
     parser.add_argument("--config-colab", type=Path)
     parser.add_argument("--preservar-sessao", action="store_true")
     a = parser.parse_args(argumentos)
-    if a.modo == "run0":
+    if (a.modo == "run2-bf16") != (a.origem_run2 is not None):
+        parser.error("--origem-run2 é obrigatório e exclusivo de run2-bf16")
+    if a.modo in AVALIACOES:
         if not a.sessao_existente:
-            parser.error("O Run 0 foi autorizado na mesma sessão existente do Run 2")
+            parser.error("A avaliação exige a mesma sessão existente do Run 2")
         if a.checkpointing:
             parser.error("--checkpointing é uma opção de treino")
     if bool(a.sessao_existente) != bool(a.config_colab):
@@ -68,15 +146,25 @@ def preparar(sessao, argumentos):
         "requirements-hf.txt": AQUI.parent / "requirements-hf.txt",
         **{nome: AQUI / nome for nome in ("na_vm.sh", "00_sft_peft.py", "avaliacao.py")},
     }
-    if a.modo != "run0":
+    if a.modo not in AVALIACOES:
         entradas["dados/train.jsonl"] = a.dados / "train.jsonl"
     for caminho in (REPO / "src/soc_triage").rglob("*.py"):
         entradas[caminho.relative_to(REPO).as_posix()] = caminho
     if not all(p.is_file() and not p.is_symlink() for p in entradas.values()):
         raise ValueError("Entradas incompletas ou simbólicas no pacote.")
+    endpoint_origem = None
+    if a.origem_run2:
+        endpoint_origem, origem = origem_run2(
+            a.origem_run2, entradas["dados/valid.jsonl"], a.preset
+        )
     agora = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     pasta = a.runs.resolve() / f"{agora}-{sessao}"
     pasta.mkdir(parents=True, exist_ok=False)
+    if a.origem_run2:
+        manifesto = pasta / "origem-adaptador.json"
+        manifesto.write_text(json.dumps(origem, indent=2) + "\n")
+        entradas[manifesto.name] = manifesto
+        entradas["lancador.py"] = Path(__file__).resolve()
     revisao = subprocess.run(
         ["git", "-C", str(REPO), "rev-parse", "HEAD"], check=True, text=True, capture_output=True
     ).stdout.strip()
@@ -94,6 +182,7 @@ def preparar(sessao, argumentos):
     gravar(
         pasta,
         {
+            "endpoint_origem_run2": endpoint_origem,
             "sessao": a.sessao_existente or sessao,
             "modo": a.modo,
             "teto": teto,
@@ -284,6 +373,8 @@ def executar(pasta, c):
         endpoints = [ep for ep, nome in sessoes(c).items() if nome == c["sessao"]]
         if len(endpoints) != 1:
             raise ValueError("Alias não identifica uma sessão existente no servidor.")
+        if c["modo"] == "run2-bf16" and endpoints[0] != c["endpoint_origem_run2"]:
+            raise ValueError("A sessão existente não corresponde ao endpoint do Run 2.")
         antes = usage(c)
         if antes["saldo"] < c["teto"] or antes["taxa"] <= 0:
             raise ValueError("Saldo ou tarifa da sessão existente insuficiente.")
@@ -333,8 +424,14 @@ def executar(pasta, c):
             f">>{pasta_vm}/vm.log 2>&1 </dev/null &)"
         )
     monitorar_orcamento(pasta, c)
-    try:
+
+    def lancar():
+        if c["modo"] == "run2-bf16" and sessoes(c).get(c["endpoint_origem_run2"]) != c["sessao"]:
+            raise ValueError("O endpoint do Run 2 mudou antes do disparo.")
         remoto(c, comando)
+
+    try:
+        lancar()
     except (TimeoutError, subprocess.TimeoutExpired, RuntimeError):
         pass  # O disparo pode ter ocorrido. A trava remota torna a repetição idempotente.
     inicio = time.monotonic()
@@ -362,7 +459,7 @@ def executar(pasta, c):
                 print("Na L4:", anterior, flush=True)
             if not etapa and time.monotonic() - inicio > 20 and not repetido:
                 repetido = True
-                remoto(c, comando)
+                lancar()
         except (subprocess.TimeoutExpired, RuntimeError):
             falhas += 1
             if falhas >= 5:
@@ -420,7 +517,7 @@ def adaptadores_por_ssh(pasta, c, esperado):
     return True
 
 
-def recolher_run0(pasta, c):
+def recolher_avaliacao(pasta, c):
     manifesto = "resultados.sha256"
     if c.get("retorno") != 0:
         parciais = pasta / "parciais"
@@ -442,7 +539,7 @@ def recolher_run0(pasta, c):
             for nome in RESULTADOS
         ]
         if (temporario / manifesto).read_text().splitlines() != calculado:
-            raise ValueError("SHA-256 dos resultados do Run 0 divergiu.")
+            raise ValueError("SHA-256 dos resultados da avaliação divergiu.")
         for nome in (*RESULTADOS, manifesto):
             (temporario / nome).replace(pasta / nome)
 
@@ -450,8 +547,8 @@ def recolher_run0(pasta, c):
 def recolher(pasta, c):
     for nome in ("vm.log", "etapa"):
         baixar(pasta, c, nome, nome, 8)
-    if c["modo"] == "run0":
-        recolher_run0(pasta, c)
+    if c["modo"] in AVALIACOES:
+        recolher_avaliacao(pasta, c)
         return
     for nome in (*RESULTADOS, "treino-metricas.jsonl"):
         baixar(pasta, c, "saida/" + nome, nome, 8)
@@ -499,6 +596,11 @@ def encerrar(pasta, c):
     resultados_recolhidos = False
     try:
         if c.get("anexada"):
+            if (
+                c["modo"] == "run2-bf16"
+                and sessoes(c).get(c["endpoint_origem_run2"]) != c["sessao"]
+            ):
+                raise ValueError("O endpoint do Run 2 mudou antes de recolher a avaliação.")
             caminho = c["remoto"]
             # O marcador impede que um disparo tardio inicie após o cancelamento.
             cmd = (
@@ -575,7 +677,9 @@ def encerrar(pasta, c):
 if __name__ == "__main__":
     try:
         acao = sys.argv[1]
-        if acao == "preparar":
+        if acao == "conferir-adaptador":
+            print(conferir_adaptador_na_vm(Path("origem-adaptador.json")))
+        elif acao == "preparar":
             preparar(sys.argv[2], sys.argv[3:])
         else:
             pasta = Path(sys.argv[2])

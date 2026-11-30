@@ -119,13 +119,22 @@ colab/sft/01_rodar_sft.sh smoke --dados "$SPLITS_V12" --runs runs \
 colab/sft/01_rodar_sft.sh run2 --dados "$SPLITS_V12" --runs runs \
   --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB" --preservar-sessao
 colab/sft/01_rodar_sft.sh run0 --dados "$SPLITS_V12" --runs runs \
+  --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB" --preservar-sessao
+colab/sft/01_rodar_sft.sh run2-bf16 --origem-run2 "$RESULTADO_RUN2" --dados "$SPLITS_V12" --runs runs \
   --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB"
 ```
 
 O Run 0 avalia o E4B original em BF16 na mesma L4 do Run 2, com teto adicional de 2 unidades.
 O único split enviado é `valid.jsonl`. O lançador confere o SHA-256 de `config-efetiva.json`,
 `predicoes-valid.jsonl` e `metricas.json` antes de publicá-los na pasta privada da rodada.
-Use `--preservar-sessao` no Run 0 quando o responsável pedir que a VM permaneça disponível.
+
+A última avaliação, `run2-bf16`, usa o adaptador do Run 2 convertido para o E4B original em
+BF16. Tem teto próprio de 2 unidades. Aponte `RESULTADO_RUN2` para o diretório local completo
+do Run 2. O lançador confere o término do treino, a identidade do preset, da validação e da
+sessão, além do SHA-256 do arquivo de adaptadores. O worker compara os pesos e a configuração
+já presentes na L4 com os dois membros correspondentes do arquivo local. Só a validação segue
+como split. Ao terminar, o CLI confere as três saídas da avaliação e confirma o encerramento
+da L4.
 
 Com sessão existente, o CLI envia os arquivos para uma pasta exclusiva da rodada, confere a GPU por SSH e instala os requisitos num ambiente virtual que reutiliza o PyTorch do notebook. A busca dos pesos, tokenizer e configuração da revisão do preset ocorre durante a instalação. O temporizador remoto limita o grupo de processos da rodada mesmo se a conexão SSH cair. O encerramento local verifica esse grupo e registra em `controle.json` se o endpoint foi mantido ou encerrado. A VM preservada continua consumindo unidades durante a ociosidade e entre rodadas. O teto limita a janela de trabalho, e a cobrança da sessão segue até o `colab stop`. Sem `--preservar-sessao`, um smoke bem-sucedido também mantém a VM para o Run 2, e uma falha aciona o encerramento.
 

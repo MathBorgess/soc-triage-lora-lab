@@ -6,7 +6,7 @@ if [[ ${1:-} == --lancar || ${1:-} == --parar ]]; then
   exec 8>.disparo.lock
   flock -w 5 -x 8
   rodada=${PWD##*/}
-  [[ "$rodada" =~ ^sft-(smoke|run2|run0)-[0-9a-f]{12}$ ]]
+  [[ "$rodada" =~ ^sft-(smoke|run2|run0|run2-bf16)-[0-9a-f]{12}$ ]]
   if [[ $1 == --lancar ]]; then
     [[ ! -e .encerrar && ! -e grupo.pid ]] || exit 0
     [[ $2 =~ ^[0-9]+$ ]]
@@ -47,7 +47,7 @@ estado() { echo "$*" > etapa.tmp && mv etapa.tmp etapa; }
 modo=$1
 shift
 case "$modo" in
-  run0)
+  run0|run2-bf16)
     [[ $# == 0 && -s dados/valid.jsonl && ! -e dados/train.jsonl && ! -e dados/test.jsonl ]] || exit 64
     ;;
   smoke|run2) ;;
@@ -92,12 +92,17 @@ fi
 (( instalacao == 0 )) || exit "$instalacao"
 gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader)
 [[ "$gpu" == *L4* ]]
-if [[ $modo == run0 ]]; then estado avaliacao; else estado treino; fi
+if [[ $modo == run2-bf16 ]]; then
+  estado conferindo_adaptador
+  adaptador=$(python3 lancador.py conferir-adaptador)
+  set -- --adaptador "$adaptador"
+fi
+if [[ $modo == run0 || $modo == run2-bf16 ]]; then estado avaliacao; else estado treino; fi
 export PYTHONPATH="$PWD/src"
 resultado=0
 python -u 00_sft_peft.py --modo "$modo" --preset "${presets[0]}" --dados dados --saida saida "$@" || resultado=$?
 estado empacotando
-if [[ $modo == run0 ]]; then
+if [[ $modo == run0 || $modo == run2-bf16 ]]; then
   (( resultado == 0 )) || exit "$resultado"
   [[ ! -e saida/adaptadores ]] || exit 65
   arquivos=(metricas.json config-efetiva.json predicoes-valid.jsonl)
