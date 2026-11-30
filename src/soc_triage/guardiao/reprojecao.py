@@ -78,7 +78,9 @@ def _chave(exemplo: ExemploV12, item: LinhaNativa) -> Chave:
 
 
 def _iterar_eventos(
-    acervo: Acervo, chave: Chave, filtro: Iterable[tuple[datetime, datetime]] | None = None,
+    acervo: Acervo,
+    chave: Chave,
+    filtro: Iterable[tuple[datetime, datetime]] | None = None,
     linhas: set[int] | None = None,
 ) -> Iterable[Evento]:
     """Eventos de uma Fonte em ordem de leitura.
@@ -103,7 +105,9 @@ def _iterar_eventos(
         evento = ler(modalidade, bruto.decode("utf-8", errors="replace"), rotulo, numero, relogio)
         if linhas is not None and numero not in linhas:
             continue
-        if faixas and (evento.instante is None or not any(a <= evento.instante <= b for a, b in faixas)):
+        if faixas and (
+            evento.instante is None or not any(a <= evento.instante <= b for a, b in faixas)
+        ):
             continue
         yield evento
 
@@ -144,13 +148,22 @@ def _motivos(
                 f"{len(fora_do_alcance)} de {len(citadas)} linhas citadas"
             )
         else:
-            motivos["linha_citada_fora_do_registro"] = f"{len(fora)} de {len(citadas)} linhas citadas"
+            motivos["linha_citada_fora_do_registro"] = (
+                f"{len(fora)} de {len(citadas)} linhas citadas"
+            )
     evento = (exemplo.alvo or {}).get("normalized_event") or {}
     ausentes = [
-        campo for campo in CAMPOS_DO_ALVO
-        if isinstance(evento.get(campo), str) and evento[campo] and not _texto_contem(texto, evento[campo])
+        campo
+        for campo in CAMPOS_DO_ALVO
+        if isinstance(evento.get(campo), str)
+        and evento[campo]
+        and not _texto_contem(texto, evento[campo])
     ]
-    iocs = [ioc for ioc in evento.get("iocs") or [] if isinstance(ioc, str) and not _texto_contem(texto, ioc)]
+    iocs = [
+        ioc
+        for ioc in evento.get("iocs") or []
+        if isinstance(ioc, str) and not _texto_contem(texto, ioc)
+    ]
     if iocs:
         ausentes.append(f"iocs ({len(iocs)})")
     if ausentes:
@@ -181,7 +194,9 @@ def reprojetar(
     for r in resultados:
         exemplo = r.exemplo
         if not exemplo.nativo:
-            exemplo.nativo, exemplo.motivo_sem_nativo = normalizar_localizador(exemplo.nativo_bruto, indice)
+            exemplo.nativo, exemplo.motivo_sem_nativo = normalizar_localizador(
+                exemplo.nativo_bruto, indice
+            )
         if not exemplo.nativo:
             r.fora = f"sem linha nativa: {exemplo.motivo_sem_nativo}"
             continue
@@ -222,7 +237,9 @@ def reprojetar(
         r.ancora = item
         ancoras[indice_r] = (chave, evento)
         janela = janelas[r.exemplo.modalidade]
-        faixas.setdefault(chave, []).append((evento.instante - timedelta(seconds=janela), evento.instante))
+        faixas.setdefault(chave, []).append(
+            (evento.instante - timedelta(seconds=janela), evento.instante)
+        )
 
     # Passada 2: eventos das faixas, uma vez por Fonte.
     eventos_por_fonte: dict[Chave, list[Evento]] = {}
@@ -260,6 +277,8 @@ def _alcancaveis(
         if evento is None or evento.instante is None:
             continue
         mesma_fonte = evento.fonte == ancora.fonte
-        if limite <= evento.instante <= ancora.instante and (not mesma_fonte or item.linha <= ancora.linha):
+        if limite <= evento.instante <= ancora.instante and (
+            not mesma_fonte or item.linha <= ancora.linha
+        ):
             alcancaveis.add((evento.fonte, item.linha))
     return alcancaveis

@@ -164,7 +164,10 @@ def _abrir_fluxo(caminho: Path, membro: str | None) -> Iterator[tuple[BinaryIO, 
             alvo = _unico_sufixo(pacote.namelist(), membro, caminho)
             with pacote.open(alvo) as fluxo:
                 comprimido = alvo.endswith((".bz2", ".gz"))
-                yield _descomprimir_membro(fluxo, alvo), None if comprimido else pacote.getinfo(alvo).file_size
+                yield (
+                    _descomprimir_membro(fluxo, alvo),
+                    None if comprimido else pacote.getinfo(alvo).file_size,
+                )
         return
     if _eh_tar(nome):
         with tarfile.open(caminho) as pacote:
@@ -227,7 +230,12 @@ class Acervo:
             dados = fluxo.read(self.limite + 1)
             if len(dados) > self.limite:
                 raise FonteGrande(f"{arquivo}::{membro} passa de {self.limite} bytes")
-        return Fonte(arquivo, membro or caminho.name, dividir_linhas(dados), hashlib.sha256(dados).hexdigest())
+        return Fonte(
+            arquivo,
+            membro or caminho.name,
+            dividir_linhas(dados),
+            hashlib.sha256(dados).hexdigest(),
+        )
 
     def iterar(self, arquivo: str, membro: str | None = None) -> Iterator[tuple[int, bytes]]:
         """Linhas do membro em fluxo, numeradas a partir de 1 e sem o ``\\n`` final.
@@ -269,7 +277,9 @@ class Acervo:
                 resumo.update(bruto)
                 if total in pedidas:
                     guardadas[total] = bruto[:-1] if bruto.endswith(b"\n") else bruto
-        return Trechos(arquivo, membro or caminho.name, guardadas, resumo.hexdigest(), total, truncado)
+        return Trechos(
+            arquivo, membro or caminho.name, guardadas, resumo.hexdigest(), total, truncado
+        )
 
 
 def fonte_de_texto(arquivo: str, membro: str, texto: str) -> Fonte:

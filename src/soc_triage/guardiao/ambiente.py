@@ -63,18 +63,20 @@ def _instante_rapido(modalidade: str, bruto: bytes) -> datetime | None:
     return None
 
 
-def ler_faixa(
-    acervo: Acervo, item: FonteDoGrupo, inicio: datetime, fim: datetime
-) -> list[Evento]:
+def ler_faixa(acervo: Acervo, item: FonteDoGrupo, inicio: datetime, fim: datetime) -> list[Evento]:
     """Eventos de uma Fonte com horário em ``[inicio, fim]``, lidos em fluxo."""
     chave = f"{item.arquivo}::{item.membro or ''}"
-    relogio = RelogioSyslog(item.ano or ANO_PADRAO_SYSLOG) if item.modalidade == "linux_auth" else None
+    relogio = (
+        RelogioSyslog(item.ano or ANO_PADRAO_SYSLOG) if item.modalidade == "linux_auth" else None
+    )
     eventos = []
     for numero, bruto in acervo.iterar(item.arquivo, item.membro or None):
         previo = _instante_rapido(item.modalidade, bruto)
         if previo is not None and not inicio <= previo <= fim:
             continue
-        evento = ler(item.modalidade, bruto.decode("utf-8", errors="replace"), chave, numero, relogio)
+        evento = ler(
+            item.modalidade, bruto.decode("utf-8", errors="replace"), chave, numero, relogio
+        )
         if evento.instante is not None and inicio <= evento.instante <= fim:
             eventos.append(evento)
     return eventos
@@ -83,7 +85,9 @@ def ler_faixa(
 def instante_da_linha(acervo: Acervo, item: FonteDoGrupo, linha: int) -> datetime | None:
     """Horário de uma linha da Fonte, com o mesmo relógio que o Ambiente usa."""
     chave = f"{item.arquivo}::{item.membro or ''}"
-    relogio = RelogioSyslog(item.ano or ANO_PADRAO_SYSLOG) if item.modalidade == "linux_auth" else None
+    relogio = (
+        RelogioSyslog(item.ano or ANO_PADRAO_SYSLOG) if item.modalidade == "linux_auth" else None
+    )
     for numero, bruto in acervo.iterar(item.arquivo, item.membro or None):
         texto = bruto.decode("utf-8", errors="replace")
         if numero == linha:

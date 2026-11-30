@@ -33,7 +33,9 @@ VERSAO_CATALOGO = "ferramentas-0.2"
 JANELA_MAXIMA_S = 24 * 3600
 LIMITE_DE_LINHAS = 8
 BLOQUEIO_HTTP = frozenset({403, 406, 429})
-TIPOS_FALHA = frozenset({"falha_de_senha", "usuario_invalido", "excesso_de_tentativas", "falha_pam"})
+TIPOS_FALHA = frozenset(
+    {"falha_de_senha", "usuario_invalido", "excesso_de_tentativas", "falha_pam"}
+)
 TIPOS_SESSAO = frozenset({"aceite", "sessao_aberta", "sessao_fechada"})
 METODO_SSH = re.compile(r"[a-z0-9-]{1,32}")
 
@@ -98,7 +100,9 @@ class Ferramenta:
 
     def declaracao(self) -> dict:
         """Declaração no formato de função que o template do Gemma 4 aceita em ``tools``."""
-        propriedades = {p.nome: {"type": p.tipo, "description": p.descricao} for p in self.parametros}
+        propriedades = {
+            p.nome: {"type": p.tipo, "description": p.descricao} for p in self.parametros
+        }
         return {
             "type": "function",
             "function": {
@@ -165,12 +169,15 @@ def _falhas_de_login(ambiente: AmbienteDeTreino, args: dict) -> tuple[dict, list
         and (usuario is None or e.get("usuario") == usuario)
         and (ip is None or e.ip == ip)
     ]
+
     def soma(tipo: str, condicao=lambda e: True) -> int:
         return sum(e.get("repeticoes", 1) for e in eventos if e.tipo == tipo and condicao(e))
 
     contexto = {
         "falhas_de_senha": soma("falha_de_senha"),
-        "falhas_de_senha_com_usuario_invalido": soma("falha_de_senha", lambda e: bool(e.get("invalido"))),
+        "falhas_de_senha_com_usuario_invalido": soma(
+            "falha_de_senha", lambda e: bool(e.get("invalido"))
+        ),
         "avisos_de_usuario_invalido": soma("usuario_invalido"),
         "excesso_de_tentativas": soma("excesso_de_tentativas"),
         "falhas_pam": soma("falha_pam"),
@@ -253,8 +260,10 @@ def renderizar_eve(evento: Evento) -> str:
     partes = [
         str(evento.get("relogio")),
         evento.tipo,
-        (f"{_ponta(evento.get('src_ip'), evento.get('src_port'))} -> "
-        f"{_ponta(evento.get('dest_ip'), evento.get('dest_port'))}"),
+        (
+            f"{_ponta(evento.get('src_ip'), evento.get('src_port'))} -> "
+            f"{_ponta(evento.get('dest_ip'), evento.get('dest_port'))}"
+        ),
         str(evento.get("proto") or ""),
     ]
     if evento.tipo == "alert":
@@ -263,11 +272,26 @@ def renderizar_eve(evento: Evento) -> str:
         bloco = dados.get(chave)
         if isinstance(bloco, dict):
             campos = (
-                "http_method", "hostname", "url", "status", "rrname", "rrtype", "rcode", "sni",
-                "version", "pkts_toserver", "pkts_toclient", "bytes_toserver", "bytes_toclient",
-                "state", "filename", "size",
+                "http_method",
+                "hostname",
+                "url",
+                "status",
+                "rrname",
+                "rrtype",
+                "rcode",
+                "sni",
+                "version",
+                "pkts_toserver",
+                "pkts_toclient",
+                "bytes_toserver",
+                "bytes_toclient",
+                "state",
+                "filename",
+                "size",
             )
-            texto = " ".join(f"{c}={bloco[c]}" for c in campos if c in bloco and bloco[c] is not None)
+            texto = " ".join(
+                f"{c}={bloco[c]}" for c in campos if c in bloco and bloco[c] is not None
+            )
             if texto:
                 partes.append(f"{chave} {texto}")
     return " | ".join(p for p in partes if p)
@@ -280,7 +304,9 @@ def _envolve(evento: Evento, ip: str) -> bool:
 def _alertas_do_ip(ambiente: AmbienteDeTreino, args: dict) -> tuple[dict, list[Evento]]:
     ip = args["ip"]
     eventos = [
-        e for e in ambiente.eventos("suricata", args["janela_s"]) if e.tipo == "alert" and _envolve(e, ip)
+        e
+        for e in ambiente.eventos("suricata", args["janela_s"])
+        if e.tipo == "alert" and _envolve(e, ip)
     ]
     contexto = {
         "alertas": len(eventos),
@@ -408,7 +434,9 @@ def executar(
     try:
         ferramenta = validar(nome, argumentos)
     except ChamadaInvalida as erro:
-        return Resposta(nome, dict(argumentos) if isinstance(argumentos, dict) else {}, {}, (), 0, str(erro))
+        return Resposta(
+            nome, dict(argumentos) if isinstance(argumentos, dict) else {}, {}, (), 0, str(erro)
+        )
     args = {chave: valor for chave, valor in argumentos.items() if valor is not None}
     contexto, eventos = ferramenta.calcular(ambiente, args)
     mostrados = eventos[-limite:] if limite else []

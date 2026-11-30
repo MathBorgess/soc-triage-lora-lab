@@ -93,13 +93,18 @@ def selecionar_janela(
     if not alvo and ancora.modalidade == "linux_auth" and ancora.get("programa") == "sshd":
         # Linha sem endereço (abertura de sessão): a origem é a do mesmo processo do sshd.
         alvo = next(
-            (e.ip for e in na_janela if e.ip and e.get("pid") == ancora.get("pid")
-             and e.get("programa") == "sshd"),
+            (
+                e.ip
+                for e in na_janela
+                if e.ip and e.get("pid") == ancora.get("pid") and e.get("programa") == "sshd"
+            ),
             None,
         )
     escolhidos = [e for e in na_janela if not alvo or chave(e) == alvo]
     if ancora.modalidade == "linux_auth" and alvo:
-        processos = {e.get("pid") for e in escolhidos if e.get("programa") == "sshd" and e.get("pid")}
+        processos = {
+            e.get("pid") for e in escolhidos if e.get("programa") == "sshd" and e.get("pid")
+        }
         escolhidos += [
             e
             for e in na_janela
@@ -157,9 +162,9 @@ def _resumo_suricata(eventos: list[Evento]) -> str:
     tipos = Counter(e.tipo for e in eventos)
     assinaturas = {e.get("signature_id") for e in eventos if e.get("signature_id") is not None}
     portas = {e.get("dest_port") for e in eventos if e.get("dest_port") is not None}
-    pares = {
-        frozenset(filter(None, (e.get("src_ip"), e.get("dest_ip")))) for e in eventos
-    } - {frozenset()}
+    pares = {frozenset(filter(None, (e.get("src_ip"), e.get("dest_ip")))) for e in eventos} - {
+        frozenset()
+    }
     return (
         f"Contagens: {plural(len(eventos), 'evento', 'eventos')} ({contagem(tipos)}); "
         f"{plural(len(assinaturas), 'assinatura', 'assinaturas distintas')}; "

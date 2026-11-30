@@ -191,7 +191,9 @@ class Recorte:
 
     def hash(self) -> str:
         """SHA-256 da forma canônica do Recorte (JSON com chaves ordenadas, UTF-8)."""
-        dados = json.dumps(self.canonico(), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        dados = json.dumps(
+            self.canonico(), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
         return hashlib.sha256(dados.encode("utf-8")).hexdigest()
 
     def hash_v1(self) -> str:

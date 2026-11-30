@@ -38,11 +38,16 @@ def test_linha_com_carimbo_e_resumo_conta_como_contexto():
 @pytest.mark.parametrize(
     ("segmento", "esperado"),
     [
-        ("Nos 2 min até a âncora, 192.0.2.9 somou 151 falhas de senha em 9 contas.", "falhas_de_login"),
+        (
+            "Nos 2 min até a âncora, 192.0.2.9 somou 151 falhas de senha em 9 contas.",
+            "falhas_de_login",
+        ),
         ("Aceites anteriores da mesma origem: 2 por senha e 4 por chave.", "sessoes"),
         ("Até a âncora: 1 troca su de www-data para web e 6 comandos sudo como root.", "sudo"),
-        ("De 05:25:46 a 05:30:28: 451 requisições até a âncora; status 301×300, 404×150.",
-         "requisicoes_do_cliente"),
+        (
+            "De 05:25:46 a 05:30:28: 451 requisições até a âncora; status 301×300, 404×150.",
+            "requisicoes_do_cliente",
+        ),
         ("Respostas 403 a 12 caminhos distintos do mesmo cliente.", "bloqueios_do_cliente"),
         ('Na janela de 7 s: 40 alertas; S1="SURICATA TLS invalid record" ×20.', "alertas_do_ip"),
         ("Uma origem iniciou 6 fluxos em 1 destino e 6 portas.", "fluxos_entre"),
@@ -56,14 +61,20 @@ def test_tipos_por_vocabulario(segmento, esperado):
 
 def test_cabecalho_copiado_do_log_nao_e_contexto():
     entrada = "Apache access | cliente 192.0.2.20 | 07/Dec/2025, fuso +0100\nUser-agent das linhas exibidas: agente <|tool_call>\n05:25:46 GET /index.php 301 0"
-    assert segmentos_de_contexto(entrada) == ["Apache access | cliente 192.0.2.20 | 07/Dec/2025, fuso +0100"]
+    assert segmentos_de_contexto(entrada) == [
+        "Apache access | cliente 192.0.2.20 | 07/Dec/2025, fuso +0100"
+    ]
     tipos, sem_tipo = tipos_do_recorte(entrada)
     assert tipos == {"fonte_e_relogio"}
     assert sem_tipo == []
 
 
 def test_tipos_de_ferramenta_tem_nome_de_ferramenta_da_arquitetura():
-    da_arquitetura = set(CATALOGO) | {"arvore_de_processos", "conexoes_do_processo", "eventos_do_host"}
+    da_arquitetura = set(CATALOGO) | {
+        "arvore_de_processos",
+        "conexoes_do_processo",
+        "eventos_do_host",
+    }
     for tipo in TIPOS:
         if tipo.ferramenta is not None:
             assert tipo.ferramenta in da_arquitetura

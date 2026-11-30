@@ -18,7 +18,9 @@ from .eventos import Evento
 
 VERSAO_CATALOGO = "sinais-0.1"
 
-TIPOS_DE_FALHA_SSH = frozenset({"falha_de_senha", "usuario_invalido", "excesso_de_tentativas", "falha_pam"})
+TIPOS_DE_FALHA_SSH = frozenset(
+    {"falha_de_senha", "usuario_invalido", "excesso_de_tentativas", "falha_pam"}
+)
 RAJADA_MINIMA = 5
 RAJADA_JANELA = timedelta(seconds=300)
 
@@ -92,7 +94,12 @@ def _estrutural_http(eventos: list[Evento]) -> list[Disparo]:
     disparos = []
     if travessia:
         disparos.append(
-            Disparo("apache.travessia", "v1", "caminho com travessia de diretório ou arquivo do sistema", travessia)
+            Disparo(
+                "apache.travessia",
+                "v1",
+                "caminho com travessia de diretório ou arquivo do sistema",
+                travessia,
+            )
         )
     if sqli:
         disparos.append(Disparo("apache.sqli", "v1", "caminho com estrutura de injeção SQL", sqli))
@@ -103,7 +110,9 @@ def _assinatura_suricata(eventos: list[Evento]) -> list[Disparo]:
     alertas = tuple(e for e in eventos if e.tipo == "alert" and e.get("signature_id") is not None)
     if not alertas:
         return []
-    return [Disparo("suricata.alerta_de_assinatura", "v1", "alerta de assinatura do Suricata", alertas)]
+    return [
+        Disparo("suricata.alerta_de_assinatura", "v1", "alerta de assinatura do Suricata", alertas)
+    ]
 
 
 REGRAS = {
