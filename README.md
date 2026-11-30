@@ -69,8 +69,10 @@ Cada passo depende do anterior, salvo quando marcado como paralelo.
 - A chave da API fica só no Mac.
 
 **7. Trilho MoE (paralelo aos passos 4 a 6).**
-- Primeiro, o teste de encaixe. Ele só roda quando o responsável pedir e só na A100:
-  `runs/2026-11-29-encaixe-moe/rodar.sh`, com teto de 10 unidades.
+- Primeiro, o teste de encaixe. Ele só roda quando o responsável pedir e só na A100. Pelo Colab:
+  `runs/2026-11-29-encaixe-moe/rodar.sh`, com teto de 10 unidades. Pelo Google Cloud, com os
+  créditos do AI Pro: `gce/01_rodar_teste.sh moe-a100`, depois de `gce/00_configurar_gcp.sh`
+  ([gce/README.md](gce/README.md)).
 - Depois, o SFT e um treino com SAPO.
 - Por fim, medir a perda do adaptador no GGUF do Coletor
   ([ADR 0014](docs/adr/0014-moe-26b-a4b-num-coletor.md)).
