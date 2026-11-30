@@ -407,6 +407,12 @@ def escrever_relatorio(
         "## Como o responsável revisa a fila",
         "",
         (
+            "> Atualização de 30/11/2026. O roteiro abaixo documenta a reprojeção inicial. "
+            "Para uma revisão atual, use os [pacotes por grupo e as fichas de decisão]"
+            "(14-revisao-do-dataset-v2.md)."
+        ),
+        "",
+        (
             f"1. Abra `data/processed/{versao}/fila-de-revisao.csv`. Cada linha é um Recorte, com os "
             "motivos, o rótulo da v12 e o hash do Recorte reprojetado."
         ),
