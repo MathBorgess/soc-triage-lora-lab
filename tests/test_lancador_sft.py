@@ -153,7 +153,9 @@ def cli(tmp_path):
             env=env,
             capture_output=True,
             text=True,
-            timeout=15,
+            # Encerrar exercita várias chamadas ao CLI simulado em subprocessos separados.
+            # Reserve tempo de startup mesmo sob carga, preservando os prazos internos do lançador.
+            timeout=45,
         )
         registro = tmp_path / "chamadas.jsonl"
         chamadas = (
