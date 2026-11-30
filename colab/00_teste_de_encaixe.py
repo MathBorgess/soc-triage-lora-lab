@@ -322,7 +322,7 @@ def main() -> None:
     parser.add_argument("--recompensa", choices=("json", "variada"), default="variada")
     parser.add_argument("--prompts-por-passo", type=int, default=1)
     parser.add_argument("--modelo", choices=tuple(MODELOS), default="e4b")
-    parser.add_argument("--loss", choices=("sapo", "dapo"), default="sapo")
+    parser.add_argument("--loss", choices=("sapo", "dapo"), default="dapo")
     parser.add_argument("--mini-lotes", type=int, default=1, help="atualizações por geração")
     parser.add_argument("--experts-impl", default=None, help="implementação dos especialistas")
     args = parser.parse_args()

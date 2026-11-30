@@ -99,7 +99,11 @@ processados.
   a avaliação local e os Comparadores locais
   ([ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md)). Mantenha scripts, notebooks e
   dependências do Colab em `colab/`. Exclua `bitsandbytes`, `unsloth` e CUDA do projeto
-  principal. Unidades de computação além do plano são gasto e exigem aprovação do responsável.
+  principal. Unidades de computação além do plano são gasto e exigem aprovação do responsável. Quando o
+  Colab não aloca, os mesmos testes rodam em VMs spot do Compute Engine, pagas com os créditos do
+  Google Cloud do AI Pro e lançadas por `gce/`
+  ([ADR 0016](docs/adr/0016-vms-spot-do-gcp-com-os-creditos-do-ai-pro.md)). Gasto acima dos
+  créditos exige aprovação do responsável.
 - Datasets e adaptadores ficam em repositórios públicos no Hugging Face Hub. Cada Fonte só
   entra no que é publicado se a licença permitir
   ([ADR 0011](docs/adr/0011-hugging-face-publico-por-licenca.md)). O token fica só no Mac.
