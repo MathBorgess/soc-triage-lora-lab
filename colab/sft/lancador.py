@@ -17,7 +17,7 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parents[1]
-LIMITE = {"smoke": 0.49, "run2": 6.0, "run0": 2.0, "run2-bf16": 2.0}
+LIMITE = {"smoke": 0.49, "run2": 6.0, "run0": 2.0, "run2-bf16": 2.0, "dapo-smoke": 1.5}
 AVALIACOES = {"run0", "run2-bf16"}
 ARQUIVOS_ORIGINAL = ("adapter_config.json", "adapter_model.safetensors")
 RESULTADOS = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
@@ -113,7 +113,7 @@ def conferir_adaptador_na_vm(manifesto, raiz=Path("/content")):
 def preparar(sessao, argumentos):
     parser = argparse.ArgumentParser()
     parser.add_argument("modo", choices=LIMITE)
-    parser.add_argument("--dados", required=True, type=Path)
+    parser.add_argument("--dados", type=Path)
     parser.add_argument("--runs", required=True, type=Path)
     parser.add_argument(
         "--preset", type=Path, default=REPO / "configs/mlx/run2_qlora_all_linear.yaml"
@@ -124,6 +124,11 @@ def preparar(sessao, argumentos):
     parser.add_argument("--config-colab", type=Path)
     parser.add_argument("--preservar-sessao", action="store_true")
     a = parser.parse_args(argumentos)
+    if a.modo == "dapo-smoke":
+        if not a.sessao_existente or a.checkpointing:
+            parser.error("O smoke DAPO usa a sessão L4 existente e a receita do worker de RL")
+    elif a.dados is None:
+        parser.error("--dados é obrigatório para a ablação")
     if (a.modo == "run2-bf16") != (a.origem_run2 is not None):
         parser.error("--origem-run2 é obrigatório e exclusivo de run2-bf16")
     if a.modo in AVALIACOES:
@@ -141,13 +146,22 @@ def preparar(sessao, argumentos):
     if not 0 < teto <= LIMITE[a.modo]:
         raise ValueError(f"TETO_UNIDADES deve estar entre zero (exclusivo) e {LIMITE[a.modo]}.")
     entradas = {
-        "dados/valid.jsonl": a.dados / "valid.jsonl",
         "presets/" + a.preset.name: a.preset,
         "requirements-hf.txt": AQUI.parent / "requirements-hf.txt",
         **{nome: AQUI / nome for nome in ("na_vm.sh", "00_sft_peft.py", "avaliacao.py")},
     }
-    if a.modo not in AVALIACOES:
-        entradas["dados/train.jsonl"] = a.dados / "train.jsonl"
+    if a.modo == "dapo-smoke":
+        entradas["colab/00_teste_de_encaixe.py"] = AQUI.parent / "00_teste_de_encaixe.py"
+        worker = AQUI.parent / "rl" / "00_smoke_dapo.py"
+        entradas["colab/rl/00_smoke_dapo.py"] = worker
+        for arquivo in worker.parent.glob("*.py"):
+            entradas["colab/rl/" + arquivo.name] = arquivo
+        if a.dados is not None:
+            entradas["dados/treino-aprovado.jsonl"] = a.dados / "treino-aprovado.jsonl"
+    else:
+        entradas["dados/valid.jsonl"] = a.dados / "valid.jsonl"
+        if a.modo not in AVALIACOES:
+            entradas["dados/train.jsonl"] = a.dados / "train.jsonl"
     for caminho in (REPO / "src/soc_triage").rglob("*.py"):
         entradas[caminho.relative_to(REPO).as_posix()] = caminho
     if not all(p.is_file() and not p.is_symlink() for p in entradas.values()):
@@ -518,11 +532,16 @@ def adaptadores_por_ssh(pasta, c, esperado):
 
 
 def recolher_avaliacao(pasta, c):
+    nomes = (
+        ("metricas.json", "config-efetiva.json", "episodios.jsonl")
+        if c["modo"] == "dapo-smoke"
+        else RESULTADOS
+    )
     manifesto = "resultados.sha256"
     if c.get("retorno") != 0:
         parciais = pasta / "parciais"
         parciais.mkdir(exist_ok=True)
-        for nome in RESULTADOS:
+        for nome in nomes:
             baixar(parciais, c, "saida/" + nome, nome, 8)
         return
 
@@ -530,24 +549,24 @@ def recolher_avaliacao(pasta, c):
         temporario = Path(diretorio)
         if not baixar(temporario, c, manifesto, manifesto):
             raise RuntimeError("Manifesto SHA-256 da avaliação ausente.")
-        for nome in RESULTADOS:
+        for nome in nomes:
             if not baixar(temporario, c, "saida/" + nome, nome):
                 raise RuntimeError(f"Resultado da avaliação ausente: {nome}.")
         # A ordem e os nomes são fixos. Nunca use caminhos do manifesto para acessar o disco.
         calculado = [
             f"{hashlib.sha256((temporario / nome).read_bytes()).hexdigest()}  {nome}"
-            for nome in RESULTADOS
+            for nome in nomes
         ]
         if (temporario / manifesto).read_text().splitlines() != calculado:
             raise ValueError("SHA-256 dos resultados da avaliação divergiu.")
-        for nome in (*RESULTADOS, manifesto):
+        for nome in (*nomes, manifesto):
             (temporario / nome).replace(pasta / nome)
 
 
 def recolher(pasta, c):
     for nome in ("vm.log", "etapa"):
         baixar(pasta, c, nome, nome, 8)
-    if c["modo"] in AVALIACOES:
+    if c["modo"] in AVALIACOES or c["modo"] == "dapo-smoke":
         recolher_avaliacao(pasta, c)
         return
     for nome in (*RESULTADOS, "treino-metricas.jsonl"):
