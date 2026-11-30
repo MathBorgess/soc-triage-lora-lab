@@ -24,11 +24,14 @@ estado "conferindo a VM"
 } > /content/vm-antes.txt 2>&1
 
 estado "instalando"
-if ! pip install -q -r /content/requirements.txt > /content/instalacao.log 2>&1; then
-  estado "falha na instalação"
-fi
+pip install -q -r /content/requirements.txt > /content/instalacao.log 2>&1
 pip list 2>/dev/null | grep -i -E "^(jax|jaxlib|libtpu|flax|qwix|google-tunix|optax|transformers) " >> /content/instalacao.log
-python -c "import jax; print(jax.devices())" >> /content/instalacao.log 2>&1
+# Sem a stack, para antes de baixar o modelo e gastar unidades.
+if ! python -c "import jax, qwix, tunix; print(jax.devices())" >> /content/instalacao.log 2>&1; then
+  estado "falha na instalação"
+  estado "FIM"
+  exit 0
+fi
 
 estado "baixando o modelo"
 if ! python -c "from huggingface_hub import snapshot_download as s; print(s('$MODELO', revision='$REVISAO', local_dir='/content/e4b'))" \
