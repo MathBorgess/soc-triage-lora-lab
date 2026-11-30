@@ -1,0 +1,5 @@
+# Dependências do teste em TPU (conferidas no PyPI em 29/11/2026).
+# O google-tunix 0.1.8 aceita jax>=0.6.0,<0.11.1, que o runtime de TPU do Colab já traz.
+google-tunix==0.1.8
+qwix>=0.1.6
+transformers==5.22.2
