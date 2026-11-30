@@ -6,7 +6,7 @@ if [[ ${1:-} == --lancar || ${1:-} == --parar ]]; then
   exec 8>.disparo.lock
   flock -w 5 -x 8
   rodada=${PWD##*/}
-  [[ "$rodada" =~ ^sft-(smoke|run2|run0|run2-bf16)-[0-9a-f]{12}$ ]]
+  [[ "$rodada" =~ ^sft-(smoke|run2|run0|run2-bf16|recuperar-bf16)-[0-9a-f]{12}$ ]]
   if [[ $1 == --lancar ]]; then
     [[ ! -e .encerrar && ! -e grupo.pid ]] || exit 0
     [[ $2 =~ ^[0-9]+$ ]]
@@ -46,8 +46,9 @@ trap 'echo "$?" > retorno.tmp; mv retorno.tmp retorno' EXIT
 estado() { echo "$*" > etapa.tmp && mv etapa.tmp etapa; }
 modo=$1
 shift
+if [[ $modo == recuperar-bf16 ]]; then export HF_HUB_DISABLE_IMPLICIT_TOKEN=1; fi
 case "$modo" in
-  run0|run2-bf16)
+  run0|run2-bf16|recuperar-bf16)
     [[ $# == 0 && -s dados/valid.jsonl && ! -e dados/train.jsonl && ! -e dados/test.jsonl ]] || exit 64
     ;;
   smoke|run2) ;;
@@ -92,13 +93,18 @@ fi
 (( instalacao == 0 )) || exit "$instalacao"
 gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader)
 [[ "$gpu" == *L4* ]]
-if [[ $modo == run2-bf16 ]]; then
+export PYTHONPATH="$PWD/src"
+if [[ $modo == recuperar-bf16 ]]; then
+  estado recuperando_adaptador
+  adaptador=$(python recuperacao.py baixar adaptador-publicado)
+  set -- --adaptador "$adaptador" --recuperacao plano-recuperacao.json
+  modo=run2-bf16
+elif [[ $modo == run2-bf16 ]]; then
   estado conferindo_adaptador
   adaptador=$(python3 lancador.py conferir-adaptador)
   set -- --adaptador "$adaptador"
 fi
 if [[ $modo == run0 || $modo == run2-bf16 ]]; then estado avaliacao; else estado treino; fi
-export PYTHONPATH="$PWD/src"
 resultado=0
 python -u 00_sft_peft.py --modo "$modo" --preset "${presets[0]}" --dados dados --saida saida "$@" || resultado=$?
 estado empacotando

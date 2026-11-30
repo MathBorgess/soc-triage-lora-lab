@@ -17,8 +17,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parents[1]
-LIMITE = {"smoke": 0.49, "run2": 6.0, "run0": 2.0, "run2-bf16": 2.0}
-AVALIACOES = {"run0", "run2-bf16"}
+LIMITE = {"smoke": 0.49, "run2": 6.0, "run0": 2.0, "run2-bf16": 2.0, "recuperar-bf16": 1.22}
+AVALIACOES = {"run0", "run2-bf16", "recuperar-bf16"}
 ARQUIVOS_ORIGINAL = ("adapter_config.json", "adapter_model.safetensors")
 RESULTADOS = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
 RESERVA_STOP = 75
@@ -110,6 +110,24 @@ def conferir_adaptador_na_vm(manifesto, raiz=Path("/content")):
     return pasta
 
 
+def recuperacao_local(acao, *caminhos):
+    # A pontuação usa a mesma versão das dependências de avaliação do laboratório.
+    subprocess.run(
+        [
+            "uv",
+            "run",
+            "--frozen",
+            "--project",
+            str(REPO),
+            "python",
+            str(AQUI / "recuperacao.py"),
+            acao,
+            *map(str, caminhos),
+        ],
+        check=True,
+    )
+
+
 def preparar(sessao, argumentos):
     parser = argparse.ArgumentParser()
     parser.add_argument("modo", choices=LIMITE)
@@ -119,15 +137,18 @@ def preparar(sessao, argumentos):
         "--preset", type=Path, default=REPO / "configs/mlx/run2_qlora_all_linear.yaml"
     )
     parser.add_argument("--origem-run2", type=Path)
+    parser.add_argument("--recuperado", type=Path)
     parser.add_argument("--checkpointing", action="store_true")
     parser.add_argument("--sessao-existente")
     parser.add_argument("--config-colab", type=Path)
     parser.add_argument("--preservar-sessao", action="store_true")
     a = parser.parse_args(argumentos)
+    if (a.modo == "recuperar-bf16") != (a.recuperado is not None):
+        parser.error("--recuperado é obrigatório e exclusivo de recuperar-bf16")
     if (a.modo == "run2-bf16") != (a.origem_run2 is not None):
         parser.error("--origem-run2 é obrigatório e exclusivo de run2-bf16")
     if a.modo in AVALIACOES:
-        if not a.sessao_existente:
+        if a.modo != "recuperar-bf16" and not a.sessao_existente:
             parser.error("A avaliação exige a mesma sessão existente do Run 2")
         if a.checkpointing:
             parser.error("--checkpointing é uma opção de treino")
@@ -160,6 +181,10 @@ def preparar(sessao, argumentos):
     agora = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     pasta = a.runs.resolve() / f"{agora}-{sessao}"
     pasta.mkdir(parents=True, exist_ok=False)
+    if a.recuperado:
+        recuperacao_local("preparar", a.recuperado, entradas["dados/valid.jsonl"], a.preset, pasta)
+        entradas["plano-recuperacao.json"] = pasta / "plano-recuperacao.json"
+        entradas["recuperacao.py"] = AQUI / "recuperacao.py"
     if a.origem_run2:
         manifesto = pasta / "origem-adaptador.json"
         manifesto.write_text(json.dumps(origem, indent=2) + "\n")
@@ -183,6 +208,7 @@ def preparar(sessao, argumentos):
         pasta,
         {
             "endpoint_origem_run2": endpoint_origem,
+            "valid_local": str((a.dados / "valid.jsonl").resolve()) if a.recuperado else None,
             "sessao": a.sessao_existente or sessao,
             "modo": a.modo,
             "teto": teto,
@@ -547,6 +573,13 @@ def recolher_avaliacao(pasta, c):
 def recolher(pasta, c):
     for nome in ("vm.log", "etapa"):
         baixar(pasta, c, nome, nome, 8)
+    if c["modo"] == "recuperar-bf16":
+        segmento = pasta / "segmento"
+        segmento.mkdir(exist_ok=True)
+        recolher_avaliacao(segmento, c)
+        if c.get("retorno") == 0:
+            recuperacao_local("compor", pasta, segmento, c["valid_local"])
+        return
     if c["modo"] in AVALIACOES:
         recolher_avaliacao(pasta, c)
         return

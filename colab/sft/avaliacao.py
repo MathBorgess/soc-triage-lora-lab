@@ -73,7 +73,17 @@ def gerar_lote(model, tokenizer, lote, dispositivo, eos):
     return [len(p) for p in prompts], continuacoes, relogio
 
 
-def avaliar(model, tokenizer, rows, output: Path, limit=None, *, batch_size=4) -> dict:
+def avaliar(
+    model,
+    tokenizer,
+    rows,
+    output: Path,
+    limit=None,
+    *,
+    batch_size=4,
+    inicio_indice=0,
+    conferir_primeiro_lote=None,
+) -> dict:
     """Grave predições e métricas em um diretório de execução já criado pelo treino.
 
     Recebe as linhas originais da validação. A geração usa somente sistema e usuário.
@@ -115,7 +125,7 @@ def avaliar(model, tokenizer, rows, output: Path, limit=None, *, batch_size=4) -
                     model, tokenizer, lote, dispositivo, eos
                 )
             except torch.OutOfMemoryError:
-                if not cuda or len(lote) == 1:
+                if not cuda or len(lote) == 1 or conferir_primeiro_lote is not None:
                     raise
                 continuacoes = None
             if continuacoes is None:
@@ -145,7 +155,7 @@ def avaliar(model, tokenizer, rows, output: Path, limit=None, *, batch_size=4) -
                 alvo = json.loads(mensagens[2]["content"])
                 registro = {
                     "split": "valid",
-                    "index": i + j,
+                    "index": inicio_indice + i + j,
                     "true_log_source": alvo["log_source"],
                     "true_verdict": alvo["triage"]["verdict"],
                     "response": texto,
@@ -157,6 +167,8 @@ def avaliar(model, tokenizer, rows, output: Path, limit=None, *, batch_size=4) -
                 }
                 registros.append(registro)
                 f.write(json.dumps(registro, ensure_ascii=False) + "\n")
+            if i == 0 and conferir_primeiro_lote is not None:
+                conferir_primeiro_lote(registros)
             f.flush()
             i += len(lote)
     resumo = summarize(registros)

@@ -165,6 +165,20 @@ def test_teto_maior_que_o_protocolo_nao_aloca(cli):
     assert not any(c["verbo"] == "new" for c in chamadas)
 
 
+@pytest.mark.parametrize(
+    ("modo", "teto", "opcoes"),
+    [
+        ("recuperar-bf16", "1.23", ["--recuperado", "origem"]),
+        ("recuperar-bf16", "1.22", []),
+        ("run0", "1.22", ["--recuperado", "origem"]),
+    ],
+)
+def test_continuacao_recusa_teto_e_opcoes_fora_de_escopo_antes_de_alocar(cli, modo, teto, opcoes):
+    res, chamadas = cli(modo=modo, teto=teto, opcoes=opcoes)
+    assert res.returncode != 0
+    assert not chamadas
+
+
 def test_sem_tempo_restante_encerra_a_propria_vm_antes_do_envio(cli):
     res, chamadas = cli(taxa="10000.00")
     verbos = [c["verbo"] for c in chamadas]
@@ -518,10 +532,21 @@ def test_stream_truncado_sem_prazo_para_42_partes(cli, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "saida", ["completa", "incompleta", "adaptadores", "treino", "convertido", "origem_adulterada"]
+    "saida",
+    [
+        "completa",
+        "incompleta",
+        "adaptadores",
+        "treino",
+        "convertido",
+        "origem_adulterada",
+        "recuperacao",
+    ],
 )
 def test_worker_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, saida):
     modo = "run2-bf16" if saida in {"convertido", "origem_adulterada"} else "run0"
+    if saida == "recuperacao":
+        modo = "recuperar-bf16"
     (tmp_path / "na_vm.sh").write_bytes((RAIZ / "colab/sft/na_vm.sh").read_bytes())
     dados = tmp_path / "dados"
     dados.mkdir()
@@ -575,6 +600,15 @@ def test_worker_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, saida):
                 sys.exit(0)
             modo = os.environ["MODO_TESTADO"]
             extra = ["--adaptador", os.environ["ADAPTADOR_TESTADO"]] if modo == "run2-bf16" else []
+            if modo == "recuperar-bf16":
+                assert os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] == "1"
+                if sys.argv[1:] == ["recuperacao.py", "baixar", "adaptador-publicado"]:
+                    Path("origem-publica-verificada").touch()
+                    print("adaptador-publicado")
+                    sys.exit(0)
+                assert Path("origem-publica-verificada").exists()
+                modo = "run2-bf16"
+                extra = ["--adaptador", "adaptador-publicado", "--recuperacao", "plano-recuperacao.json"]
             assert sys.argv[1:] == [
                 "-u", "00_sft_peft.py", "--modo", modo, "--preset", "presets/fixture.yaml",
                 "--dados", "dados", "--saida", "saida", *extra,
@@ -607,6 +641,7 @@ def test_worker_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, saida):
         "treino": 64,
         "convertido": 0,
         "origem_adulterada": 1,
+        "recuperacao": 0,
     }[saida]
     assert res.returncode == esperado
     assert (tmp_path / "retorno").read_text().strip() == str(esperado)

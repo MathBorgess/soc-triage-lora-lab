@@ -176,3 +176,36 @@ def test_oom_diminui_o_lote_sem_repetir_predicoes(tmp_path, monkeypatch):
     ]
     rs = [json.loads(s) for s in (tmp_path / "predicoes-valid.jsonl").read_text().splitlines()]
     assert [r["index"] for r in rs] == [0, 1, 2, 3, 4]
+
+
+def test_recuperacao_confere_primeiro_lote_e_mantem_fronteiras_ate_176(tmp_path, monkeypatch):
+    modelo = Modelo()
+    tok = Tokenizer()
+    monkeypatch.setitem(
+        sys.modules,
+        "torch",
+        SimpleNamespace(inference_mode=nullcontext, OutOfMemoryError=MemoryError),
+    )
+    lotes = []
+
+    def gerar(model, t, lote, dispositivo, eos):
+        ids = [int(l["messages"][1]["content"]) for l in lote]
+        lotes.append(ids)
+        return (
+            [3] * len(ids),
+            [[7, 106]] * len(ids),
+            SimpleNamespace(passos=[1, 2], tokens_por_segundo=lambda _: 1.0),
+        )
+
+    monkeypatch.setitem(AVALIAR.__globals__, "gerar_lote", gerar)
+    conferidos = []
+    AVALIAR(
+        modelo,
+        tok,
+        [registro(str(i)) for i in range(148, 177)],
+        tmp_path,
+        inicio_indice=148,
+        conferir_primeiro_lote=lambda lote: conferidos.extend(r["index"] for r in lote),
+    )
+    assert conferidos == list(range(148, 152))
+    assert lotes == [list(range(i, min(i + 4, 177))) for i in range(148, 177, 4)]

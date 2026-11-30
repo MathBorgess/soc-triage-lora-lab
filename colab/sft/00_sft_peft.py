@@ -516,7 +516,31 @@ def avaliar_bf16(args, estado, plano, tokenizer, valid, inicio):
             pico_cuda_ate_carga_bytes=torch.cuda.max_memory_allocated(),
         )
     fase(estado, args.saida, "geracao_gulosa_validacao")
-    resultado = avaliar(modelo, tokenizer, valid, args.saida, batch_size=4)
+    if getattr(args, "recuperacao", None):
+        from recuperacao import (
+            INICIO,
+            MODELO,
+            REVISAO,
+            conferir_configuracao,
+            conferir_sobreposicao,
+        )
+
+        plano_recuperacao = json.loads(args.recuperacao.read_bytes())
+        conferir_configuracao(plano_recuperacao, estado)
+        estado["origem_adaptador"].update(repositorio_publico=MODELO, revisao_publica=REVISAO)
+        estado["intervalo_recuperacao"] = [INICIO, len(valid) - 1]
+        gravar(args.saida / "config-efetiva.json", estado)
+        resultado = avaliar(
+            modelo,
+            tokenizer,
+            valid[INICIO:],
+            args.saida,
+            batch_size=4,
+            inicio_indice=INICIO,
+            conferir_primeiro_lote=lambda lote: conferir_sobreposicao(plano_recuperacao, lote),
+        )
+    else:
+        resultado = avaliar(modelo, tokenizer, valid, args.saida, batch_size=4)
     estado["segundos_avaliacao"] = resultado["resources"]["wall_seconds"]
     estado["pico_cuda_avaliacao_bytes"] = torch.cuda.max_memory_allocated()
     estado["pico_cuda_bytes"] = max(
@@ -682,8 +706,11 @@ def main():
     p.add_argument("--saida", type=Path, required=True)
     p.add_argument("--modo", choices=["smoke", *MODOS_AVALIACAO, "run2", "completo"], required=True)
     p.add_argument("--adaptador", type=Path)
+    p.add_argument("--recuperacao", type=Path)
     p.add_argument("--checkpointing", action="store_true")
     args = p.parse_args()
+    if args.recuperacao and args.modo != "run2-bf16":
+        p.error("A recuperação só se aplica ao Run 2 convertido.")
     if (args.modo == "run2-bf16") != (args.adaptador is not None):
         p.error("--adaptador é obrigatório e exclusivo do modo run2-bf16.")
     args.saida.mkdir(parents=True, exist_ok=True)
