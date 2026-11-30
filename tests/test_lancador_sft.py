@@ -26,8 +26,12 @@ pasta = Path(os.environ["PASTA_COLAB_SIMULADA"])
 estado = pasta / "sessao"
 tentativas = pasta / "tentativas"
 args = sys.argv[1:]
+config = None
+if args[:1] == ["--config"]:
+    config = args[1]
+    args = args[2:]
 verbo = args[0]
-evento = {"verbo": verbo, "args": args[1:]}
+evento = {"verbo": verbo, "args": args[1:], "config": config}
 if verbo == "upload":
     arquivo = next((Path(s) for s in args[1:] if Path(s).is_file()), None)
     if arquivo:
@@ -66,8 +70,8 @@ elif verbo == "stop":
         sys.exit(19)
 elif verbo in {"upload", "status"}:
     pass
-elif verbo == "exec":
-    comando = sys.stdin.read()
+elif verbo in {"exec", "ssh"}:
+    comando = sys.stdin.read() if verbo=="exec" else args[-1]
     if "SFT_RC" in comando:
         print("SFT_RC="+os.environ["RETORNO_REMOTO"])
     else:
@@ -108,7 +112,7 @@ def cli(tmp_path):
     runs = tmp_path / "runs"
     runs.mkdir()
 
-    def chamar(modo="smoke", teto="0.49", falhas=0, taxa="2.33", retorno=1):
+    def chamar(modo="smoke", teto="0.49", falhas=0, taxa="2.33", retorno=1, opcoes=()):
         env = {
             **os.environ,
             "TMPDIR": str(tmp_path),
@@ -121,7 +125,7 @@ def cli(tmp_path):
             "RETORNO_REMOTO": str(retorno),
         }
         res = subprocess.run(
-            ["bash", str(LANCADOR), modo, "--dados", str(dados), "--runs", str(runs)],
+            ["bash", str(LANCADOR), modo, "--dados", str(dados), "--runs", str(runs), *opcoes],
             check=False,
             cwd=RAIZ,
             env=env,
@@ -199,3 +203,103 @@ def test_segundo_disparo_com_trava_em_uso_nao_aloca(cli, tmp_path):
         res, chamadas = cli()
     assert res.returncode != 0
     assert not chamadas
+
+
+@pytest.mark.parametrize(
+    "modo,retorno,preservar,parou",
+    [
+        ("smoke", 1, True, False),
+        ("smoke", 0, False, False),
+        ("run2", 0, False, True),
+    ],
+)
+def test_ssh_na_sessao_existente(cli, tmp_path, modo, retorno, preservar, parou):
+    config = tmp_path / "alias.json"
+    config.write_text("{}")
+    (tmp_path / "sessao").write_text("alias-local")
+    opcoes = ["--sessao-existente", "alias-local", "--config-colab", str(config)]
+    if preservar:
+        opcoes.append("--preservar-sessao")
+    res, chamadas = cli(modo=modo, retorno=retorno, opcoes=opcoes)
+    assert (res.returncode == 0) == (retorno == 0), res.stdout + res.stderr
+    assert all(c["config"] == str(config) for c in chamadas)
+    verbos = [c["verbo"] for c in chamadas]
+    assert "new" not in verbos and "exec" not in verbos
+    assert ("stop" in verbos) == parou
+    assert "ssh" in verbos and "upload" in verbos
+    ssh = [c["args"][-1] for c in chamadas if c["verbo"] == "ssh"]
+    assert all("unassign" not in cmd for cmd in ssh)
+    assert any("--parar" in cmd for cmd in ssh)
+    assert any("--lancar" in cmd for cmd in ssh)
+    assert not any("/content/sft/" in cmd for cmd in ssh)
+    [controle] = (tmp_path / "runs").glob("*/controle.json")
+    estado = json.loads(controle.read_text())
+    assert estado.get("stop_confirmado", False) == parou
+    assert estado.get("sessao_preservada", False) != parou
+
+
+# O worker substitui somente o Python da GPU. setsid, timeout, sinais, /proc e a limpeza são reais.
+CARGA_LINUX = r"""
+set -euo pipefail
+origem=$1
+trabalho=$2
+mkdir -p "$trabalho/bin"
+cat > "$trabalho/bin/python" <<'SHELL'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ ${1:-} == -m && ${2:-} == venv ]]; then
+  dir=${!#}
+  mkdir -p "$dir/bin"
+  ln -s "$0" "$dir/bin/python"
+elif [[ ${1:-} == -m && ${2:-} == pip ]]; then
+  bash -c 'trap "" TERM; exec sleep 80' &
+  filho=$!
+  echo "$filho" > filho.pid
+  wait "$filho"
+fi
+SHELL
+chmod +x "$trabalho/bin/python"
+export PATH="$trabalho/bin:$PATH"
+setsid sleep 80 &
+sentinela=$!
+limpar_fixture() {
+  for script in "$trabalho"/sft-smoke-*/na_vm.sh; do
+    if [[ -f "$script" ]]; then bash "$script" --parar; fi
+  done
+  kill "$sentinela" 2>/dev/null || true
+  wait "$sentinela" 2>/dev/null || true
+}
+trap limpar_fixture EXIT
+ativos() { ps -eo pid=,pgid=,stat= | awk -v g="$1" '$2==g && $3 !~ /^Z/ {print $1}'; }
+for modo in parar prazo; do
+  if [[ $modo == parar ]]; then id=100000000001; segundos=26; else id=100000000002; segundos=3; fi
+  dir="$trabalho/sft-smoke-$id"
+  mkdir -p "$dir/presets"
+  cp "$origem" "$dir/na_vm.sh"
+  touch "$dir/presets/fixture.yaml"
+  (cd "$dir" && bash na_vm.sh --lancar "$(( $(date +%s) + segundos ))" smoke)
+  for i in {1..30}; do [[ -s "$dir/filho.pid" ]] && break; sleep .1; done
+  grupo=$(cat "$dir/grupo.pid")
+  filho=$(cat "$dir/filho.pid")
+  [[ $(ps -o pgid= -p "$filho" | tr -d ' ') == "$grupo" ]]
+  if [[ $modo == parar ]]; then
+    (cd "$dir" && bash na_vm.sh --parar)
+    # Um disparo atrasado e uma segunda limpeza não reanimam a rodada.
+    (cd "$dir" && bash na_vm.sh --lancar "$(( $(date +%s) + 20 ))" smoke && bash na_vm.sh --parar)
+    [[ $(cat "$dir/grupo.pid") == "$grupo" ]]
+  fi
+  for i in {1..80}; do [[ -z $(ativos "$grupo") ]] && break; sleep .15; done
+  [[ -z $(ativos "$grupo") ]]
+  kill -0 "$sentinela"
+  echo "$modo grupo=$grupo filho=$filho sentinela=$sentinela verificado"
+done
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="verificação do PGID depende do /proc Linux")
+def test_processo_real_ssh_teto_e_sinais_restritos(tmp_path):
+    subprocess.run(
+        ["bash", "-c", CARGA_LINUX, "--", str(RAIZ / "colab/sft/na_vm.sh"), str(tmp_path)],
+        check=True,
+        timeout=35,
+    )

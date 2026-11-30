@@ -111,6 +111,17 @@ colab/sft/01_rodar_sft.sh run2 --dados "$SPLITS_V12" --runs runs
 
 Rode o segundo comando depois que o primeiro concluir duas atualizações, reduzir a loss nos mesmos oito exemplos e produzir as métricas. O teto padrão do smoke é 0,49 unidade, e o do Run 2 é 6. `TETO_UNIDADES` aceita um valor menor. A trava impede dois lançamentos locais simultâneos. Após alocar a L4 por CLI, o responsável pode encerrar a sessão que abriu no navegador.
 
+Para aproveitar a L4 aberta no navegador, use o alias da sessão e o arquivo de configuração privado do CLI que a identifica. Nesta sequência, o smoke preserva a VM mesmo se atingir o teto ou falhar. Depois de conferir o smoke, o Run 2 usa o mesmo alias e confirma o `colab stop` ao terminar.
+
+```bash
+colab/sft/01_rodar_sft.sh smoke --dados "$SPLITS_V12" --runs runs \
+  --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB" --preservar-sessao
+colab/sft/01_rodar_sft.sh run2 --dados "$SPLITS_V12" --runs runs \
+  --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB"
+```
+
+Com sessão existente, o CLI envia os arquivos para uma pasta exclusiva da rodada, confere a GPU por SSH e instala os requisitos num ambiente virtual que reutiliza o PyTorch do notebook. A busca dos pesos, tokenizer e configuração da revisão do preset ocorre durante a instalação. O temporizador remoto limita o grupo de processos da rodada mesmo se a conexão SSH cair. O encerramento local verifica esse grupo e registra em `controle.json` se o endpoint foi mantido ou encerrado. A VM preservada continua consumindo unidades durante a ociosidade e entre rodadas. O teto limita a janela de trabalho, e a cobrança da sessão segue até o `colab stop`. Sem `--preservar-sessao`, um smoke bem-sucedido também mantém a VM para o Run 2, e uma falha aciona o encerramento.
+
 Cada execução gera uma pasta própria em `runs/`. O arquivo privado `controle.json` registra o pedido de alocação, as leituras de consumo da conta e a confirmação da parada. Sessões simultâneas também afetam o saldo da conta. O tempo da sessão e a tarifa permitem estimar sua parcela. Os adaptadores inicial, treinado sobre o resíduo e convertido para a base original chegam em um arquivo `.tar.gz` verificado por SHA-256. As predições, os logs e os saldos ficam fora do Git.
 
 O treinador usa os alvos e a revisão de `configs/mlx/`. A inicialização PiSSA usa SVD completa em BF16. O Run 2 quantiza o resíduo em NF4 com quantização dupla e treina o adaptador por 125 atualizações com acumulação de 16 lotes. A inspeção e as métricas são gravadas em `config-efetiva.json`, `predicoes-valid.jsonl` e `metricas.json`.
