@@ -21,8 +21,8 @@ termos no [GLOSSARY.md](GLOSSARY.md).
 | Run 0 (E4B sem treino) | Medido na validação: 80,2% de JSON válido, Macro-F1 0,33 |
 | Projetor, Ambiente de treino e 6 Ferramentas de leitura | Em código, com testes (`src/soc_triage/guardiao/`) |
 | Reprojeção da v12 para o contrato v2 | 421 Recortes reprojetados: 73 sem mudança e 348 na fila de revisão; 253 fora ([relatório](docs/curadoria/13-reprojecao-v2.md)) |
-| Contrato v2 do Relato | Decidido nos ADRs 0001, 0005 e 0008; ainda sem código |
-| Encaixe no Colab | E4B em 4 bits coube na L4 e na T4. O 26B-A4B tentou em 29/11, mas as GPUs grandes responderam 503 |
+| Contrato v2 do Relato | Em código desde 30/11: relato, portão, recompensa, Tier e prompt v2 (`src/soc_triage/guardiao/`) |
+| Encaixe no Colab | E4B em 4 bits coube na L4 e na T4. Na TPU V5E1 ele não treina ([ADR 0015](docs/adr/0015-tpu-v5e-com-tunix-para-o-e4b.md)). O 26B-A4B só será testado se uma A100 alocar |
 | Treino do Guardião | Não começou |
 
 ## Próximos passos
@@ -36,7 +36,7 @@ Cada passo depende do anterior, salvo quando marcado como paralelo.
 - Os arquivos ficam no Mac, fora do Git. O critério está no
   [ADR 0012](docs/adr/0012-recorte-v2-no-formato-canonico.md).
 
-**2. Contrato v2 em código.** Pode começar em paralelo ao passo 1.
+**2. Contrato v2 em código.** Feito em 30/11 (PR #12).
 - **Relato:** o schema Pydantic com Evidência, Cadeia de evidências, Handoff, Tier sugerido e
   Hipótese de vulnerabilidade, mais o prompt v2 e os testes
   ([emenda do ADR 0001](docs/adr/0001-guardiao-contrato-v2-sobre-recortes.md)).
@@ -52,10 +52,12 @@ Cada passo depende do anterior, salvo quando marcado como paralelo.
 - Rodar `02_inspect_tokens.py` e exigir zero truncamentos.
 
 **4. SFT do E4B.**
-- **No Colab:** QLoRA na L4, com os números oficiais.
+- **No Colab:** QLoRA na L4, com os números oficiais. A TPU V5E1 não comporta o treino do E4B
+  ([ADR 0015](docs/adr/0015-tpu-v5e-com-tunix-para-o-e4b.md)), e a L4 tem respondido 503 com
+  frequência.
 - **No Mac:** QDoRA para iterar.
 
-**5. RL do E4B com SAPO, na mesma base em 4 bits.**
+**5. RL do E4B com DAPO, na mesma base em 4 bits.**
 - Três braços no Teste real: RL sem SFT, só SFT e SFT seguido de RL
   ([emendas 8 e 9 do ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md)).
 
@@ -67,7 +69,7 @@ Cada passo depende do anterior, salvo quando marcado como paralelo.
 - A chave da API fica só no Mac.
 
 **7. Trilho MoE (paralelo aos passos 4 a 6).**
-- Primeiro, o teste de encaixe. Ele só roda quando o responsável pedir:
+- Primeiro, o teste de encaixe. Ele só roda quando o responsável pedir e só na A100:
   `runs/2026-11-29-encaixe-moe/rodar.sh`, com teto de 10 unidades.
 - Depois, o SFT e um treino com SAPO.
 - Por fim, medir a perda do adaptador no GGUF do Coletor
