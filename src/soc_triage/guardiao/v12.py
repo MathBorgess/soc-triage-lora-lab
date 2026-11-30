@@ -200,7 +200,9 @@ def normalizar_localizador(
         for chave, motivo in SEM_LINHA.items():
             if chave in bruto:
                 return [], motivo
-        membros = bruto.get("members") or bruto.get("points") or bruto.get("rows") or bruto.get("records")
+        membros = (
+            bruto.get("members") or bruto.get("points") or bruto.get("rows") or bruto.get("records")
+        )
         if membros:
             fonte = bruto.get("source") or {}
             for item in membros:
@@ -210,18 +212,26 @@ def normalizar_localizador(
                 if "line" not in item:
                     return [], "item de localizador sem linha"
                 arquivo = (
-                    item.get("archive") or item.get("file") or item.get("local_file")
-                    or fonte.get("archive") or fonte.get("path") or bruto.get("archive")
+                    item.get("archive")
+                    or item.get("file")
+                    or item.get("local_file")
+                    or fonte.get("archive")
+                    or fonte.get("path")
+                    or bruto.get("archive")
                 )
                 sha = item.get("sha256_line") or item.get("sha256")
                 itens.append((arquivo, item.get("member", ""), int(item["line"]), sha))
         else:
             mapa = (
-                bruto.get("sha256_por_linha") or bruto.get("sha256_by_line")
-                or bruto.get("sha256_por_linha_usada") or {}
+                bruto.get("sha256_por_linha")
+                or bruto.get("sha256_by_line")
+                or bruto.get("sha256_por_linha_usada")
+                or {}
             )
             for numero in sorted(mapa, key=int):
-                itens.append((bruto.get("archive"), bruto.get("member", ""), int(numero), mapa[numero]))
+                itens.append(
+                    (bruto.get("archive"), bruto.get("member", ""), int(numero), mapa[numero])
+                )
             if not mapa and bruto.get("lines"):
                 for numero in bruto["lines"]:
                     itens.append((bruto.get("archive"), bruto.get("member", ""), int(numero), None))
@@ -232,7 +242,14 @@ def normalizar_localizador(
                     return [], motivo
             if "line" not in item:
                 return [], "item de localizador sem linha"
-            itens.append((item.get("archive"), item.get("member", ""), int(item["line"]), _sha_da_linha(item)))
+            itens.append(
+                (
+                    item.get("archive"),
+                    item.get("member", ""),
+                    int(item["line"]),
+                    _sha_da_linha(item),
+                )
+            )
     if not itens:
         return [], "localizador sem linhas"
     linhas = []
@@ -410,13 +427,19 @@ def reproduzir(
     perfis = list(perfis)
     causas_conhecidas = causas_conhecidas or {}
     for exemplo in exemplos:
-        exemplo.nativo, exemplo.motivo_sem_nativo = normalizar_localizador(exemplo.nativo_bruto, indice)
+        exemplo.nativo, exemplo.motivo_sem_nativo = normalizar_localizador(
+            exemplo.nativo_bruto, indice
+        )
     lidos = coletar(exemplos, perfis, acervo)
     leitor = Leitor({k: v for k, v in lidos.items() if isinstance(v, Trechos)})
     resultados = []
     for exemplo in exemplos:
         r = Reproducao(
-            exemplo.id, exemplo.split, exemplo.modalidade, exemplo.familia, exemplo.lote,
+            exemplo.id,
+            exemplo.split,
+            exemplo.modalidade,
+            exemplo.familia,
+            exemplo.lote,
             sha256_v12=exemplo.sha256,
         )
         resultados.append(r)
@@ -436,7 +459,9 @@ def reproduzir(
         r.literais, _ = linhas_literais(exemplo.entrada, conferencia.textos)
         if not conferencia.ok:
             r.causa = "linha citada não confere com data/raw"
-            r.detalhe = f"{conferencia.divergentes} de {conferencia.total} linhas com SHA-256 diferente"
+            r.detalhe = (
+                f"{conferencia.divergentes} de {conferencia.total} linhas com SHA-256 diferente"
+            )
             continue
         perfil = next((p for p in perfis if p.aceita(exemplo)), None)
         if perfil is None:
@@ -469,5 +494,7 @@ def fontes_por_grupo(exemplos: Iterable[ExemploV12]) -> dict[str, list[tuple[str
     grupos: dict[str, set[tuple[str, str, str]]] = {}
     for exemplo in exemplos:
         for item in exemplo.nativo:
-            grupos.setdefault(exemplo.grupo, set()).add((exemplo.modalidade, item.arquivo, item.membro))
+            grupos.setdefault(exemplo.grupo, set()).add(
+                (exemplo.modalidade, item.arquivo, item.membro)
+            )
     return {grupo: sorted(itens) for grupo, itens in grupos.items()}

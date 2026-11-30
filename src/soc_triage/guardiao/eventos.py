@@ -17,9 +17,12 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-MESES = {nome: numero for numero, nome in enumerate(
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1
-)}
+MESES = {
+    nome: numero
+    for numero, nome in enumerate(
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1
+    )
+}
 
 SYSLOG_BSD = re.compile(
     r"^(?P<mes>[A-Z][a-z]{2}) +(?P<dia>\d{1,2}) (?P<hora>\d\d:\d\d:\d\d) (?P<host>\S+) "
@@ -43,21 +46,28 @@ REGRAS_AUTH: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "falha_de_senha",
         re.compile(
-            r"^Failed (?P<metodo>\S+) for (?P<invalido>(?:invalid|illegal) user )?" + _USUARIO
-            + r" from " + _IP + r" port (?P<porta>\d+)"
+            r"^Failed (?P<metodo>\S+) for (?P<invalido>(?:invalid|illegal) user )?"
+            + _USUARIO
+            + r" from "
+            + _IP
+            + r" port (?P<porta>\d+)"
         ),
     ),
     ("usuario_invalido", re.compile(r"^(?:Invalid|Illegal) user " + _USUARIO + r" from " + _IP)),
     (
         "excesso_de_tentativas",
         re.compile(
-            r"^error: maximum authentication attempts exceeded for (?:invalid user )?" + _USUARIO
-            + r" from " + _IP
+            r"^error: maximum authentication attempts exceeded for (?:invalid user )?"
+            + _USUARIO
+            + r" from "
+            + _IP
         ),
     ),
     (
         "excesso_de_tentativas",
-        re.compile(r"^Disconnecting: Too many authentication failures(?: for " + _USUARIO + r")?\b"),
+        re.compile(
+            r"^Disconnecting: Too many authentication failures(?: for " + _USUARIO + r")?\b"
+        ),
     ),
     (
         "falha_pam",
@@ -93,7 +103,10 @@ REGRAS_AUTH: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"USER=(?P<alvo>\S+) ; (?:COMMAND=(?P<comando>.*))?$"
         ),
     ),
-    ("su", re.compile(r"^(?P<resultado>Successful|FAILED) su for (?P<alvo>\S+) by (?P<usuario>\S+)")),
+    (
+        "su",
+        re.compile(r"^(?P<resultado>Successful|FAILED) su for (?P<alvo>\S+) by (?P<usuario>\S+)"),
+    ),
     ("su", re.compile(r"^\((?P<alvo>to \S+)\) (?P<usuario>\S+) on (?P<tty>\S+)")),
     ("cron", re.compile(r"^\((?P<usuario>[^)]+)\) CMD \((?P<comando>.*)\)$")),
     ("quebra_de_mapeamento", re.compile(r".*\[" + _IP + r"\] failed - POSSIBLE BREAK-IN ATTEMPT")),
@@ -237,7 +250,8 @@ def ler_eve(texto: str, fonte: str, linha: int) -> Evento:
         "src_port": dados.get("src_port") if isinstance(dados.get("src_port"), int) else None,
         "dest_port": dados.get("dest_port") if isinstance(dados.get("dest_port"), int) else None,
         "proto": dados.get("proto"),
-        "signature_id": alerta.get("signature_id") if isinstance(alerta.get("signature_id"), int)
+        "signature_id": alerta.get("signature_id")
+        if isinstance(alerta.get("signature_id"), int)
         else None,
         "signature": alerta.get("signature"),
         "severity": alerta.get("severity") if isinstance(alerta.get("severity"), int) else None,
@@ -279,7 +293,9 @@ def desembrulhar(modalidade: str, texto: str) -> tuple[str, str | None]:
         if isinstance(dados.get("full_log"), str):
             return dados["full_log"], "wazuh"
     if isinstance(dados.get("message"), str):
-        if all(isinstance(dados.get(c), (str, int)) for c in ("timestamp8601", "logsource", "program")):
+        if all(
+            isinstance(dados.get(c), (str, int)) for c in ("timestamp8601", "logsource", "program")
+        ):
             pid = f"[{dados['pid']}]" if dados.get("pid") not in (None, "") else ""
             linha = f"{dados['timestamp8601']} {dados['logsource']} {dados['program']}{pid}: {dados['message']}"
             return linha, "logstash"

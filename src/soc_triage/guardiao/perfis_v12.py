@@ -48,9 +48,13 @@ def _duracao_l15(segundos: float) -> str:
 # --------------------------------------------------------------------------------------
 
 _CAS_SSHD = re.compile(r"\bsshd\[(\d+)\]:\s+(.*)$")
-_CAS_AUTH = re.compile(r"^(Accepted|Failed) ([\w/-]+) for (invalid user )?(\S+) from (\S+) port (\d+)\b")
+_CAS_AUTH = re.compile(
+    r"^(Accepted|Failed) ([\w/-]+) for (invalid user )?(\S+) from (\S+) port (\d+)\b"
+)
 _CAS_INVALIDO = re.compile(r"^Invalid user (\S+) from (\S+) port (\d+)\b")
-_CAS_PAM = re.compile(r"^pam_unix\((?:sshd|ssh):session\): session (opened|closed) for user ([^\s(]+)")
+_CAS_PAM = re.compile(
+    r"^pam_unix\((?:sshd|ssh):session\): session (opened|closed) for user ([^\s(]+)"
+)
 
 
 def _ip_ou_vazio(valor: str) -> str:
@@ -70,19 +74,31 @@ def _cas_evento(texto: str) -> dict | None:
         verbo, metodo, invalido, usuario, origem, porta = auth.groups()
         resultado = "aceitou" if verbo == "Accepted" else "recusou"
         return base | {
-            "resultado": resultado, "metodo": metodo, "invalido": bool(invalido),
-            "usuario": usuario, "ip": _ip_ou_vazio(origem), "porta": porta,
+            "resultado": resultado,
+            "metodo": metodo,
+            "invalido": bool(invalido),
+            "usuario": usuario,
+            "ip": _ip_ou_vazio(origem),
+            "porta": porta,
         }
     if invalido := _CAS_INVALIDO.match(mensagem):
         usuario, origem, porta = invalido.groups()
         return base | {
-            "resultado": "usuário inválido", "metodo": "", "invalido": True,
-            "usuario": usuario, "ip": _ip_ou_vazio(origem), "porta": porta,
+            "resultado": "usuário inválido",
+            "metodo": "",
+            "invalido": True,
+            "usuario": usuario,
+            "ip": _ip_ou_vazio(origem),
+            "porta": porta,
         }
     if pam := _CAS_PAM.match(mensagem):
         return base | {
-            "resultado": f"PAM {pam[1]}", "metodo": "", "invalido": False,
-            "usuario": pam[2], "ip": "", "porta": "",
+            "resultado": f"PAM {pam[1]}",
+            "metodo": "",
+            "invalido": False,
+            "usuario": pam[2],
+            "ip": "",
+            "porta": "",
         }
     return None
 
@@ -164,7 +180,9 @@ def projetar_l15_rsva_validacao(exemplo: ExemploV12, leitor: Leitor) -> Recorte:
     mostradas = _linhas_citadas(exemplo)
     if mostradas[-1] != ancora:
         raise PerfilNaoAplicavel("a última linha citada não é a âncora")
-    registros = {n: _l15_registro_syslog(leitor.texto(arquivo, membro, n)) for n in range(inicio, ancora + 1)}
+    registros = {
+        n: _l15_registro_syslog(leitor.texto(arquivo, membro, n)) for n in range(inicio, ancora + 1)
+    }
     programas: Counter = Counter()
     ruins = 0
     for numero in range(inicio, ancora + 1):
@@ -175,7 +193,9 @@ def projetar_l15_rsva_validacao(exemplo: ExemploV12, leitor: Leitor) -> Recorte:
     seguranca = sum(programas[nome] for nome in ("sshd", "sudo", "su", "login"))
     host = membro.rsplit(".", 1)[-1]
     linhas: list[Linha] = [
-        contexto(f"syslog do host ip-172-31-69-{host} (Ubuntu). Syslog sem ano e sem fuso.", "cabecalho"),
+        contexto(
+            f"syslog do host ip-172-31-69-{host} (Ubuntu). Syslog sem ano e sem fuso.", "cabecalho"
+        ),
         # A ordem cita nomes de programa vindos do log: a linha é Registro.
         registro(
             f"Na janela de {_duracao_l15((t1 - t0).total_seconds())} até a âncora "
@@ -188,7 +208,8 @@ def projetar_l15_rsva_validacao(exemplo: ExemploV12, leitor: Leitor) -> Recorte:
     episodio = exemplo.incidente.rsplit("/", 1)[-1]
     if episodio in L15_RSVA_COM_SESSAO:
         sessoes = [
-            n for n in range(1, ancora)
+            n
+            for n in range(1, ancora)
             if _SESSAO_UBUNTU.search(_l15_registro_syslog(leitor.texto(arquivo, membro, n))["body"])
         ]
         if sessoes:

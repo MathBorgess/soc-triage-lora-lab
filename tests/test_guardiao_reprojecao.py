@@ -31,21 +31,45 @@ def raiz(tmp_path):
     return tmp_path
 
 
-def _exemplo(identificador, linhas, *, usuario="root", justificativa="Rajada de 5 falhas.", entrada=""):
+def _exemplo(
+    identificador, linhas, *, usuario="root", justificativa="Rajada de 5 falhas.", entrada=""
+):
     return ExemploV12(
-        id=identificador, split="train", grupo="sintetico/grupo", incidente=f"sintetico/grupo/{identificador}",
-        modalidade="linux_auth", dataset="sintetico", entrada=entrada or "resumo da curadoria",
-        localizador="", lote="lote-14", veredito="malicious", severidade="high",
+        id=identificador,
+        split="train",
+        grupo="sintetico/grupo",
+        incidente=f"sintetico/grupo/{identificador}",
+        modalidade="linux_auth",
+        dataset="sintetico",
+        entrada=entrada or "resumo da curadoria",
+        localizador="",
+        lote="lote-14",
+        veredito="malicious",
+        severidade="high",
         nativo_bruto=[
-            {"archive": "data/raw/sintetico/auth.log", "member": "auth.log", "line": n,
-             "sha256_line": _sha(LINHAS[n - 1])}
+            {
+                "archive": "data/raw/sintetico/auth.log",
+                "member": "auth.log",
+                "line": n,
+                "sha256_line": _sha(LINHAS[n - 1]),
+            }
             for n in linhas
         ],
         alvo={
-            "normalized_event": {"timestamp": None, "src_ip": "203.0.113.9", "dst_ip": None,
-                                 "user": usuario, "process_or_action": "sshd", "iocs": ["203.0.113.9"]},
-            "triage": {"verdict": "malicious", "severity": "high", "mitre_technique": "T1110.001",
-                       "rationale": justificativa},
+            "normalized_event": {
+                "timestamp": None,
+                "src_ip": "203.0.113.9",
+                "dst_ip": None,
+                "user": usuario,
+                "process_or_action": "sshd",
+                "iocs": ["203.0.113.9"],
+            },
+            "triage": {
+                "verdict": "malicious",
+                "severity": "high",
+                "mitre_technique": "T1110.001",
+                "rationale": justificativa,
+            },
         },
     )
 
@@ -72,7 +96,10 @@ def test_linha_citada_fora_da_janela_mas_ao_alcance_da_ferramenta(raiz):
 
 def test_alvo_justificativa_e_contexto_da_curadoria(raiz):
     exemplo = _exemplo(
-        "C", [2, 7], usuario="administrador", justificativa="Foram 151 falhas antes do aceite.",
+        "C",
+        [2, 7],
+        usuario="administrador",
+        justificativa="Foram 151 falhas antes do aceite.",
         entrada="A tarefa consta da agenda para os minutos :09 e :39.\n" + LINHAS[6],
     )
     r = _reprojetar(raiz, [exemplo])["C"]
