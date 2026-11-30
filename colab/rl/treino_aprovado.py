@@ -66,7 +66,7 @@ def ler_caso(d):
             raise ValueError("Ordem em relação à Âncora ambígua ou posterior.")
         evento = ler(
             linha["modalidade"],
-            bruto.decode(errors="replace").rstrip("\r\n"),
+            bruto.removesuffix(b"\n").decode(errors="replace"),
             *chave,
             RelogioSyslog(instante.year),
         )

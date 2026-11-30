@@ -113,7 +113,7 @@ class TokenizadorTeste:
 
 
 def grupo_de_fixture(monkeypatch, tmp_path, trainer=None):
-    monkeypatch.setattr(ep, "ids_respostas", lambda tokenizer, respostas: [6, 7])
+    monkeypatch.setattr(ep, "ids_respostas", lambda tokenizer, respostas, catalogo: [6, 7])
     rec, amb = ep.cenario()
     grupos = []
 
@@ -153,12 +153,12 @@ def test_setima_chamada_e_resposta_externa_grande_encerram_sem_relato(monkeypatc
     token = TokenizadorTeste()
     calls = [{"function": ep.CONSULTA}]
     parsear = lambda *a, **k: {"tool_calls": calls}
-    monkeypatch.setattr(ep, "ids_respostas", lambda t, rs: [7])
-    e = ep.Episodio([2])
+    monkeypatch.setattr(ep, "ids_respostas", lambda t, rs, catalogo: [7])
+    e = ep.Episodio([2], ep.ferramentas.declaracoes((rec.modalidade,)))
     for _ in range(7):
         e.turno([5, 50], token, amb, parsear, 768)
     assert len(e.respostas) == 6 and e.fim == "consulta_invalida_ou_limite"
-    e = ep.Episodio([2])
+    e = ep.Episodio([2], ep.ferramentas.declaracoes((rec.modalidade,)))
     e.turno([5, 50], token, amb, parsear, 3)
     assert e.fim == "sem_espaco_para_resposta_e_relato"
     assert ep.pontuar(rec, 0.25, [e])[0].recompensa == -1
@@ -237,7 +237,7 @@ def test_trl_dapo_cpu_reduz_mascara_real_em_uma_atualizacao(monkeypatch, tmp_pat
         monkeypatch.setattr(trainer, "_generate_single_turn", controle._generate_single_turn)
     else:
         # Exercita transformers.generate com logits reais, inclusive o caminho de grupo sem variância.
-        monkeypatch.setattr(worker, "TETO_TOKENS", 4)
+        monkeypatch.setattr(ep, "TETO_GERADOS", 4)
         trainer.generation_config.suppress_tokens = [3, 50]
     pesar = trainer._compute_loss
     mascaras = []
@@ -258,3 +258,40 @@ def test_trl_dapo_cpu_reduz_mascara_real_em_uma_atualizacao(monkeypatch, tmp_pat
         assert grupos[0]["chamadas_espontaneas"] == 0
         assert grupos[0]["recompensas"] == [-1] * 8
         assert grupos[0]["sem_variancia"] and normas == [0]
+
+
+def test_janela_limita_orcamentos_e_catalogo_do_recorte(monkeypatch):
+    assert worker.teto_episodio(1958, 1536) == 1536
+    assert worker.teto_episodio(3000, 1536) == 1096
+    with pytest.raises(ValueError, match="768"):
+        worker.teto_episodio(3330, 1536)
+
+    rec, amb = ep.cenario()
+    t = TokenizadorTeste()
+    catalogo = ep.ferramentas.declaracoes((rec.modalidade,))
+    e = ep.Episodio([2], catalogo)
+    funcao = {"name": "requisicoes_do_cliente", "arguments": {}}
+
+    def parsear(*args, tools, **kwargs):
+        assert tools == catalogo
+        return {"tool_calls": [{"function": funcao}]}
+
+    e.turno([5, 50], t, amb, parsear, 1536)
+    assert e.fim == "ferramenta_fora_da_modalidade" and not e.respostas
+
+    e = ep.Episodio([2], catalogo)
+    e.acrescentar([6] * 600, False)
+    e.acrescentar([7] * 700, True)
+    assert e.saldo_modelo(1536) == 68
+    assert e.saldo_modelo(1310) == 10
+    with pytest.raises(ValueError, match="teto"):
+        e.turno([3] * 69, t, amb, parsear, 1536)
+
+
+def test_importador_preserva_cr_usado_no_hash_da_observacao(tmp_path):
+    d = entrada_aprovada()
+    e = d["eventos"][0]
+    bruto = base64.b64decode(e["bruto_b64"]).removesuffix(b"\n") + b"\r\n"
+    e.update(bruto_b64=base64.b64encode(bruto).decode(), sha256=hashlib.sha256(bruto).hexdigest())
+    _, ambiente, _ = treino.ler_caso(d)
+    assert ambiente.eventos("linux_auth", 600)[0].texto.endswith("\r")

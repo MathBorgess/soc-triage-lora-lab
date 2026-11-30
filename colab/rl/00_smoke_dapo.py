@@ -14,6 +14,7 @@ from pathlib import Path
 
 from episodios import (
     GERACOES,
+    TETO_GERADOS,
     Episodio,
     cenario,
     dados_episodio,
@@ -22,13 +23,19 @@ from episodios import (
     verificar_fixture,
 )
 
-from soc_triage.guardiao.ferramentas import VERSAO_CATALOGO
+from soc_triage.guardiao.ferramentas import VERSAO_CATALOGO, declaracoes
 from soc_triage.guardiao.prompt_v2 import VERSAO_PROMPT
 from soc_triage.guardiao.recompensa import PESOS_DE_CUSTO_DO_TREINO, R_DO_TREINO
 
-TETO_TOKENS = (
-    768  # inclui a observação externa. A janela inteira do v2 é conferida antes do treino.
-)
+JANELA_V2 = 4096
+TETO_COM_OBSERVACOES_CURADO = 1536
+
+
+def teto_episodio(tokens_prompt, teto_com_observacoes):
+    restante = JANELA_V2 - tokens_prompt
+    if restante < TETO_GERADOS:
+        raise ValueError("A janela de 4096 precisa reservar 768 tokens para o modelo.")
+    return min(restante, teto_com_observacoes)
 
 
 def gravar(path, valor):
@@ -41,24 +48,26 @@ def recompensa_oficial(pontos_guardiao, **kwargs):
     return pontos_guardiao
 
 
-def rodar_grupo(cenarios, diario, parsear, grupos):
+def rodar_grupo(cenarios, diario, parsear, grupos, teto_com_observacoes=TETO_GERADOS):
     def rollout(prompts, trainer):
         if len(prompts) != GERACOES or len(set(prompts)) != 1:
             raise ValueError("DAPO espera oito trajetórias do mesmo Recorte e Peso de custo.")
         recorte, ambiente, referencia, peso, chave, entrada = cenarios[prompts[0]]
         tokenizer = trainer.processing_class
-        episodios = [Episodio(entrada) for _ in prompts]
+        catalogo = declaracoes((recorte.modalidade,))
+        teto = teto_episodio(len(entrada), teto_com_observacoes)
+        episodios = [Episodio(entrada, catalogo) for _ in prompts]
         # _generate_single_turn da versão pinada usa transformers.generate e remove o padding pós-EOS.
         # Com num_iterations=1 e sem vLLM, TRL computa os log-probs da política diretamente na loss.
         while pendentes := [e for e in episodios if e.fim is None]:
             for i in range(0, len(pendentes), 4):
                 lote = pendentes[i : i + 4]
-                disponivel = min(TETO_TOKENS - len(e.ids) for e in lote)
+                disponivel = min(e.saldo_modelo(teto) for e in lote)
                 if disponivel <= 0:
                     raise ValueError("Episódio aberto após o fim do orçamento de tokens.")
                 # Um turno curto de outra trajetória não pode cortar a geração dos pares.
-                for saldo in sorted({TETO_TOKENS - len(e.ids) for e in lote}):
-                    pares = [e for e in lote if TETO_TOKENS - len(e.ids) == saldo]
+                for saldo in sorted({e.saldo_modelo(teto) for e in lote}):
+                    pares = [e for e in lote if e.saldo_modelo(teto) == saldo]
                     anterior = trainer.generation_config.max_new_tokens
                     trainer.generation_config.max_new_tokens = saldo
                     try:
@@ -68,7 +77,7 @@ def rodar_grupo(cenarios, diario, parsear, grupos):
                     finally:
                         trainer.generation_config.max_new_tokens = anterior
                     for e, novos_ids in zip(pares, novos, strict=True):
-                        e.turno(novos_ids, tokenizer, ambiente, parsear, TETO_TOKENS)
+                        e.turno(novos_ids, tokenizer, ambiente, parsear, teto)
         pontos = pontuar(recorte, peso, episodios, referencia=referencia)
         registros = [
             dict(
@@ -158,20 +167,23 @@ def executar(args, config, metricas):
     else:
         casos = [(recorte, ambiente, "benign")]
     rng = random.Random(42)
+    teto_continuacao = config["teto_tokens_com_observacoes"]
     tabela = {}
     linhas = []
     for i in range(args.passos):
         rec, amb, referencia = casos[i % len(casos)]
         peso = rng.choice(PESOS_DE_CUSTO_DO_TREINO)
         ids = prompt(tokenizer, rec, peso)
-        if len(ids) + TETO_TOKENS > 4096:
-            raise ValueError("Prompt mais orçamento da resposta excedem a janela de 4096 do v2.")
+        teto_episodio(len(ids), teto_continuacao)
         chave = f"{rec.hash()}-{i}"
         tabela[chave] = (rec, amb, referencia, peso, rec.hash(), ids)
         linhas.append({"prompt": chave})
     config.update(
         tokens_dos_prompts=[len(v[-1]) for v in tabela.values()],
         pesos_de_custo=[v[3] for v in tabela.values()],
+        tetos_de_continuacao_por_prompt=[
+            teto_episodio(len(v[-1]), teto_continuacao) for v in tabela.values()
+        ],
     )
     gravar(args.saida / "config-efetiva.json", config)
     print("Carregando o decodificador do E4B em NF4", flush=True)
@@ -209,7 +221,7 @@ def executar(args, config, metricas):
         steps_per_generation=GERACOES,
         num_generations=GERACOES,
         num_iterations=1,
-        max_completion_length=TETO_TOKENS,
+        max_completion_length=teto_continuacao,
         bf16=True,
         fp16=False,
         gradient_checkpointing=True,
@@ -245,7 +257,11 @@ def executar(args, config, metricas):
         ),
         reward_funcs=recompensa_oficial,
         rollout_func=rodar_grupo(
-            tabela, args.saida / "episodios.jsonl", parse_response, metricas["grupos"]
+            tabela,
+            args.saida / "episodios.jsonl",
+            parse_response,
+            metricas["grupos"],
+            teto_continuacao,
         ),
     )
     if trainer.accelerator.num_processes != 1:
@@ -317,7 +333,11 @@ def main():
         "r_custo_treino": R_DO_TREINO,
         "sha256_worker": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "dados": "treino_aprovado" if args.treino_aprovado else "sintetico",
-        "teto_tokens_com_observacoes": TETO_TOKENS,
+        "teto_tokens_gerados": TETO_GERADOS,
+        "janela_total": JANELA_V2,
+        "teto_tokens_com_observacoes": TETO_COM_OBSERVACOES_CURADO
+        if args.treino_aprovado
+        else TETO_GERADOS,
     }
     metricas = {"grupos": []}
     inicio = time.monotonic()
