@@ -96,6 +96,9 @@ elif verbo == "download":
                  "adaptadores.sha256": hashlib.sha256(dados).hexdigest().encode() + b"  adaptadores.tar.gz\n",
                  "adaptador-parte-0000": dados[:2] if os.environ.get("TRUNCAR_PARTE") else dados}
     saidas = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
+    if "/sft-dapo-smoke-" in args[-2]:
+        conteudos["episodios.jsonl"] = b"{}\n"
+        saidas = ("metricas.json", "config-efetiva.json", "episodios.jsonl")
     conteudos["resultados.sha256"] = "".join(
         f"{hashlib.sha256(conteudos[n]).hexdigest()}  {n}\n" for n in saidas
     ).encode()
@@ -327,6 +330,21 @@ def test_run0_envia_apenas_validacao_confere_hashes_e_encerra(cli, tmp_path, pre
     assert controle.get("stop_confirmado", False) != preservar
     assert controle.get("sessao_preservada", False) == preservar
     assert not any(c["verbo"] == "new" for c in chamadas)
+
+
+def test_dapo_envia_somente_episodios_de_treino_e_verifica_resultados(cli, tmp_path):
+    opcoes = opcoes_run0(tmp_path)
+    (tmp_path / "splits" / "treino-aprovado.jsonl").write_text("{}\n")
+    res, chamadas = cli(modo="dapo-smoke", teto="1.5", retorno=0, opcoes=opcoes)
+    assert res.returncode == 0, res.stderr
+    upload = next(c for c in chamadas if c["verbo"] == "upload")
+    assert [n for n in upload["conteudo"] if n.startswith("dados/")] == [
+        "dados/treino-aprovado.jsonl"
+    ]
+    assert "colab/rl/00_smoke_dapo.py" in upload["conteudo"]
+    [rodada] = (tmp_path / "runs").glob("*sft-dapo-smoke*")
+    assert (rodada / "episodios.jsonl").is_file()
+    assert json.loads((rodada / "controle.json").read_text())["stop_confirmado"]
 
 
 def test_run0_hash_divergente_falha_e_limpa(cli, tmp_path, monkeypatch):
