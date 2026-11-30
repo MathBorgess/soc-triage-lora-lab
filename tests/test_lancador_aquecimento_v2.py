@@ -69,9 +69,7 @@ def test_pacote_privado_fechado_teto_e_ciclo_da_sessao(tmp_path, monkeypatch, pr
             "dados/manifesto.json",
             "dados/treino-aprovado.jsonl",
         }
-        assert {"colab/sft/aquecimento_v2.py", "colab/rl/00_smoke_dapo.py"}.issubset(
-            tar.getnames()
-        )
+        assert {"colab/sft/aquecimento_v2.py", "colab/rl/00_smoke_dapo.py"} <= set(tar.getnames())
 
 
 def test_orcamento_ou_origem_ausentes_impedem_o_envio(tmp_path, monkeypatch):
@@ -122,6 +120,29 @@ def test_tar_integro_recolhido_e_corrupcao_rejeitada(tmp_path):
     tar_do_adaptador(tmp_path)
     l.conferir_aquecimento(tmp_path)
     assert (tmp_path / "aquecimento/adaptador/adapter_model.safetensors").read_bytes() == b"fatores"
+
+
+def test_retomada_envia_apenas_episodios_e_adaptador_verificado(tmp_path, monkeypatch):
+    args = opcoes(tmp_path)
+    args[0] = "dapo-smoke"
+    args[3:5] = ["--origem-aquecimento", str(tmp_path / "aquecimento")]
+    monkeypatch.setattr(
+        treino_oficial, "SHA_EPISODIOS", hashlib.sha256(b"treino-aprovado.jsonl").hexdigest()
+    )
+    tar_do_adaptador(tmp_path)
+    l.conferir_aquecimento(tmp_path)
+    l.preparar("sft-dapo-smoke-000000000001", args)
+    [pasta] = (tmp_path / "runs").iterdir()
+    c = json.loads((pasta / "controle.json").read_text())
+    assert c["retomada_aquecimento"]
+    assert c["sha256_pacote"] == l.hash_arquivo(pasta / "entrada.tar.gz")
+    with tarfile.open(pasta / "entrada.tar.gz") as tar:
+        arquivos = set(tar.getnames())
+        assert {n for n in arquivos if n.startswith("dados/")} == {"dados/treino-aprovado.jsonl"}
+        assert "colab/sft/aquecimento_v2.py" in arquivos
+        assert {n for n in arquivos if n.startswith("aquecimento-recolhido/")} == {
+            "aquecimento-recolhido/" + n for n in l.ARQUIVOS_AQUECIMENTO
+        }
 
 
 def test_preparo_integral_real_quando_dados_disponiveis(tmp_path, monkeypatch):
