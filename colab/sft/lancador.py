@@ -695,13 +695,18 @@ def recolher(pasta, c):
     if c["modo"] == "aquecimento-dapo":
         # O SFT pode ter concluído antes de uma falha do DAPO. Recolha sua política primeiro.
         recolher_aquecimento(pasta, c, obrigatorio=c.get("retorno") == 0)
+    if c["modo"] in {"dapo-smoke", "aquecimento-dapo"}:
         recolher_avaliacao(pasta, c)
         for nome in ("etapa", "vm.log"):
-            baixar(pasta, c, nome, nome, 8)
+            try:
+                baixar(pasta, c, nome, nome, 8)
+            except (TimeoutError, subprocess.TimeoutExpired):
+                # Um diagnóstico auxiliar não deve invalidar os resultados já verificados.
+                continue
         return
     for nome in ("vm.log", "etapa"):
         baixar(pasta, c, nome, nome, 8)
-    if c["modo"] in AVALIACOES or c["modo"] == "dapo-smoke":
+    if c["modo"] in AVALIACOES:
         recolher_avaliacao(pasta, c)
         return
     for nome in (*RESULTADOS, "treino-metricas.jsonl"):

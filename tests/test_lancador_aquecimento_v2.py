@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -143,6 +144,19 @@ def test_retomada_envia_apenas_episodios_e_adaptador_verificado(tmp_path, monkey
         assert {n for n in arquivos if n.startswith("aquecimento-recolhido/")} == {
             "aquecimento-recolhido/" + n for n in l.ARQUIVOS_AQUECIMENTO
         }
+
+
+def test_timeout_do_diagnostico_nao_impede_a_coleta_principal(tmp_path, monkeypatch):
+    chamadas = []
+    monkeypatch.setattr(l, "recolher_avaliacao", lambda *_: chamadas.append("resultados"))
+
+    def atrasar(_pasta, _controle, _remoto, nome, limite):
+        chamadas.append(nome)
+        raise subprocess.TimeoutExpired("download", limite)
+
+    monkeypatch.setattr(l, "baixar", atrasar)
+    l.recolher(tmp_path, {"modo": "dapo-smoke", "retorno": 0})
+    assert chamadas == ["resultados", "etapa", "vm.log"]
 
 
 def test_preparo_integral_real_quando_dados_disponiveis(tmp_path, monkeypatch):
