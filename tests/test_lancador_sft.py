@@ -37,6 +37,8 @@ if args[:1] == ["--config"]:
 verbo = args[0]
 evento = {"verbo": verbo, "args": args[1:], "config": config}
 dados = b"adaptador-simulado\x00\xff"
+if os.environ.get("TAR_AQUECIMENTO_SIMULADO"):
+    dados=Path(os.environ["TAR_AQUECIMENTO_SIMULADO"]).read_bytes()
 if verbo == "upload":
     arquivo = next((Path(s) for s in args[1:] if Path(s).is_file()), None)
     if arquivo:
@@ -96,7 +98,7 @@ elif verbo == "download":
                  "adaptadores.sha256": hashlib.sha256(dados).hexdigest().encode() + b"  adaptadores.tar.gz\n",
                  "adaptador-parte-0000": dados[:2] if os.environ.get("TRUNCAR_PARTE") else dados}
     saidas = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
-    if "/sft-dapo-smoke-" in args[-2]:
+    if "/sft-dapo-smoke-" in args[-2] or "/sft-aquecimento-dapo-" in args[-2]:
         conteudos["episodios.jsonl"] = b"{}\n"
         saidas = ("metricas.json", "config-efetiva.json", "episodios.jsonl")
     conteudos["resultados.sha256"] = "".join(
@@ -151,7 +153,9 @@ def cli(tmp_path):
             env=env,
             capture_output=True,
             text=True,
-            timeout=15,
+            # Encerrar exercita várias chamadas ao CLI simulado em subprocessos separados.
+            # Reserve tempo de startup mesmo sob carga, preservando os prazos internos do lançador.
+            timeout=45,
         )
         registro = tmp_path / "chamadas.jsonl"
         chamadas = (
@@ -345,6 +349,37 @@ def test_dapo_envia_somente_episodios_de_treino_e_verifica_resultados(cli, tmp_p
     [rodada] = (tmp_path / "runs").glob("*sft-dapo-smoke*")
     assert (rodada / "episodios.jsonl").is_file()
     assert json.loads((rodada / "controle.json").read_text())["stop_confirmado"]
+
+
+def test_aquecimento_dapo_cli_recolhe_e_encerra_mesmo_endpoint(cli, tmp_path, monkeypatch):
+    if not (os.getenv("SOC_V2_DATASET") and os.getenv("SOC_V2_EPISODIOS")):
+        pytest.skip("Requer as entradas oficiais no Mac.")
+    from test_lancador_aquecimento_v2 import tar_do_adaptador
+
+    tar_do_adaptador(tmp_path)
+    monkeypatch.setenv("TAR_AQUECIMENTO_SIMULADO", str(tmp_path / "adaptadores.tar.gz"))
+    opcoes = [
+        *opcoes_run0(tmp_path),
+        "--dados",
+        os.environ["SOC_V2_DATASET"],
+        "--episodios",
+        os.environ["SOC_V2_EPISODIOS"],
+    ]
+    resultado, chamadas = cli(modo="aquecimento-dapo", teto="1.25", retorno=0, opcoes=opcoes)
+    assert resultado.returncode == 0, resultado.stderr
+    [pasta] = (tmp_path / "runs").iterdir()
+    controle = json.loads((pasta / "controle.json").read_text())
+    assert controle["aquecimento_recolhido"] and controle["stop_confirmado"]
+    assert (pasta / "aquecimento/adaptador/adapter_model.safetensors").read_bytes() == b"fatores"
+    assert (pasta / "episodios.jsonl").read_bytes() == b"{}\n"
+    assert not any(c["verbo"] == "new" for c in chamadas)
+    [upload] = [c for c in chamadas if c["verbo"] == "upload"]
+    assert {n for n in upload["conteudo"] if n.startswith("dados/")} == {
+        "dados/train.jsonl",
+        "dados/manifesto.json",
+        "dados/treino-aprovado.jsonl",
+    }
+    assert any(controle["sha256_pacote"] in c["args"][-1] for c in chamadas if c["verbo"] == "ssh")
 
 
 def test_run0_hash_divergente_falha_e_limpa(cli, tmp_path, monkeypatch):

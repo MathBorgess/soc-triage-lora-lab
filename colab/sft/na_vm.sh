@@ -6,7 +6,7 @@ if [[ ${1:-} == --lancar || ${1:-} == --parar ]]; then
   exec 8>.disparo.lock
   flock -w 5 -x 8
   rodada=${PWD##*/}
-  [[ "$rodada" =~ ^sft-(smoke|run2|run0|run2-bf16|dapo-smoke)-[0-9a-f]{12}$ ]]
+  [[ "$rodada" =~ ^sft-(smoke|run2|run0|run2-bf16|dapo-smoke|aquecimento-dapo)-[0-9a-f]{12}$ ]]
   if [[ $1 == --lancar ]]; then
     [[ ! -e .encerrar && ! -e grupo.pid ]] || exit 0
     [[ $2 =~ ^[0-9]+$ ]]
@@ -50,6 +50,7 @@ case "$modo" in
   run0|run2-bf16)
     [[ $# == 0 && -s dados/valid.jsonl && ! -e dados/train.jsonl && ! -e dados/test.jsonl ]] || exit 64
     ;;
+  aquecimento-dapo) [[ $# == 0 && -s dados/train.jsonl && -s dados/manifesto.json && -s dados/treino-aprovado.jsonl && ! -e dados/valid.jsonl && ! -e dados/test.jsonl ]] || exit 64 ;;
   dapo-smoke) [[ $# == 0 && ! -e dados/test.jsonl && ! -e dados/valid.jsonl ]] || exit 64 ;;
   smoke|run2) ;;
   *) exit 64 ;;
@@ -100,10 +101,22 @@ if [[ $modo == run2-bf16 ]]; then
 fi
 if [[ $modo == run0 || $modo == run2-bf16 ]]; then estado avaliacao; else estado treino; fi
 export PYTHONPATH="$PWD/src"
-if [[ $modo == dapo-smoke ]]; then
+if [[ $modo == aquecimento-dapo ]]; then
+  estado aquecimento
+  python -u colab/sft/aquecimento_v2.py --treino dados/train.jsonl --manifesto dados/manifesto.json --saida saida/aquecimento
+  tar -czf adaptadores.tar.gz -C saida aquecimento/config-efetiva.json aquecimento/metricas.json \
+    aquecimento/adaptador/adapter_config.json aquecimento/adaptador/adapter_model.safetensors
+  split -b 12M -d -a 4 adaptadores.tar.gz adaptador-parte-
+  ls adaptador-parte-* > partes.txt
+  sha256sum adaptadores.tar.gz > adaptadores.sha256.tmp
+  mv adaptadores.sha256.tmp adaptadores.sha256
+fi
+if [[ $modo == dapo-smoke || $modo == aquecimento-dapo ]]; then
   estado dapo
   opcoes=(--saida saida --passos 3)
   if [[ -f dados/treino-aprovado.jsonl ]]; then opcoes+=(--treino-aprovado dados/treino-aprovado.jsonl); fi
+  if [[ $modo == aquecimento-dapo ]]; then opcoes+=(--adaptador-sft saida/aquecimento); fi
+  if [[ -d aquecimento-recolhido ]]; then opcoes+=(--adaptador-sft aquecimento-recolhido); fi
   python -u colab/rl/00_smoke_dapo.py "${opcoes[@]}"
   (cd saida && sha256sum metricas.json config-efetiva.json episodios.jsonl) > resultados.sha256
   exit 0
