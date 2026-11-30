@@ -16,6 +16,7 @@ from soc_triage.schema import SocTriageEvent
 from . import ferramentas, prompt_v2, relato
 from . import revisao as revisao_humana
 from .ambiente import AmbienteDeTreino
+from .aprovacao_v2 import decisoes_do_recibo, objeto, sha_compativel
 from .derivacao import ParaRevisao, conferir_consulta, planejar
 from .fontes import Acervo
 from .recompensa import pontuar
@@ -332,6 +333,8 @@ def construir(
     *,
     aprovados: Path | None = None,
     pacotes: Path | None = None,
+    propostas: Path | None = None,
+    fichas: Path | None = None,
 ):
     validar_destino(processados, saida)
     if entrada.resolve().parent != processados:
@@ -355,6 +358,39 @@ def construir(
     if aprovados is not None:
         escolhidos, decisoes, hashes_aprovacao = ler_aprovados(
             processados, entrada, aprovados, pacotes, dados
+        )
+    if (propostas is None) != (fichas is None):
+        raise ValueError("Indique juntos as propostas e as fichas com recibo.")
+    if fichas is not None:
+        if aprovados is None or pacotes is None:
+            raise ValueError("O lote oficial precisa das decisões aplicadas e dos pacotes.")
+        recibo = fichas / "recibo.json"
+        meta = objeto(fichas / "manifesto.json")
+        sha_compativel(recibo, meta["sha256_recibo"])
+        sha_compativel(propostas / "manifesto.json", meta["sha256_propostas"])
+        sha_compativel(pacotes / "manifesto.json", meta["sha256_pacotes"])
+        sha_compativel(fichas / "decisoes-por-recorte.jsonl", meta["sha256_decisoes"])
+        referencia = objeto(recibo)
+        sha_compativel(entrada / "recortes.jsonl", referencia["sha256_recortes"])
+        sha_compativel(
+            processados / "soc-triage-v12/splits/revisao.csv", referencia["sha256_revisao_v12"]
+        )
+        sha_compativel(pacotes / "manifesto.json", referencia["sha256_manifesto_pacotes"])
+        lote = decisoes_do_recibo(entrada, propostas, recibo, dados)
+        gravadas = revisao_humana.por_id(
+            json.loads(l) for l in (fichas / "decisoes-por-recorte.jsonl").read_bytes().splitlines()
+        )
+        fila = {d["id"] for d in dados if d["estado"] == "fila_de_revisao"}
+        if lote != gravadas or set(decisoes) != fila or any(decisoes[i] != lote[i] for i in fila):
+            raise ValueError("As decisões aplicadas e o lote do recibo divergem.")
+        escolhidos, decisoes = {d["id"]: d for d in dados}, lote
+        hashes_aprovacao.update(
+            {
+                "recibo": meta["sha256_recibo"],
+                "manifesto_propostas": meta["sha256_propostas"],
+                "decisoes_por_recorte": meta["sha256_decisoes"],
+                "manifesto_fichas": sha256(fichas / "manifesto.json"),
+            }
         )
     acervo = Acervo(processados.parent.parent)
     indice = IndiceDeArquivos(acervo.raiz)
@@ -384,6 +420,8 @@ def construir(
         try:
             if aprovados is not None:
                 recorte = incorporar_decisao(recorte, decisoes[id_], e)
+                if "contexto_da_curadoria" in d["motivos"] and not decisoes[id_]["contexto_curado"]:
+                    raise ParaRevisao("falta_contexto_da_curadoria")
             refs = [((e.modalidade, n.arquivo, n.membro), n.linha) for n in e.nativo]
             a = d["ancora"]
             ref_ancora = ((e.modalidade, a["arquivo"], a["membro"]), a["linha"])
@@ -464,8 +502,11 @@ def construir(
             )
         manifesto = {
             "versao": saida.name,
-            "tipo": "simulacao" if aprovados is None else "revisados",
-            "liberado_para_treino": False,
+            "tipo": "oficial"
+            if fichas is not None
+            else ("simulacao" if aprovados is None else "revisados"),
+            "liberado_para_treino": fichas is not None,
+            "split_autorizado_para_ajuste": "train" if fichas is not None else None,
             "versoes": {
                 "construtor": VERSAO,
                 "prompt": prompt_v2.VERSAO_PROMPT,

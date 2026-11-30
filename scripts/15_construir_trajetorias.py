@@ -19,6 +19,10 @@ def main():
     parser.add_argument(
         "--pacotes", type=Path, help="Pacotes originais vinculados ao manifesto dos aprovados."
     )
+    parser.add_argument("--propostas", type=Path, help="Propostas do lote aprovado.")
+    parser.add_argument(
+        "--fichas", type=Path, help="Fichas preenchidas e recibo de aprovação integral."
+    )
     args = parser.parse_args()
     manifesto = construir(
         args.processados,
@@ -26,6 +30,8 @@ def main():
         args.saida,
         aprovados=args.aprovados,
         pacotes=args.pacotes,
+        propostas=args.propostas,
+        fichas=args.fichas,
     )
     print(manifesto["por_split"], manifesto["revisao"])
 

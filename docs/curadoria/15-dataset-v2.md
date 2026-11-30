@@ -1,4 +1,29 @@
-# Simulação das Trajetórias derivadas do contrato v2
+# Dataset oficial e simulação das Trajetórias derivadas do contrato v2
+
+## Dataset oficial de 30/11/2026
+
+O responsável aprovou os Riscos de falso positivo dos 421 Recortes e confirmou os Vereditos e Severidades da v12 nos 348 da fila. Há 5 riscos `low`, 370 `medium` e 46 `high`. O recibo identifica o responsável, a data, o escopo da aprovação e os hashes das propostas, da reprojeção, da revisão v12 e dos pacotes. Os 48 grupos receberam fichas preenchidas, com 348 aprovações aplicadas. A mesma decisão abrangeu os 73 Recortes sem mudança.
+
+O construtor refez a leitura nativa e as consultas para os 421 Recortes. Admitiu **28 Trajetórias oficiais** que preservaram a Evidência exigida para o alvo e passaram pelo schema, pelo portão e pela recompensa com o Risco de falso positivo aprovado. A soma inclui 21 alvos `medium` e sete `high`. As 28 têm os mesmos IDs que passaram pelo ensaio. A verificação documental dos rótulos encerra a fila de decisões. Os outros 393 casos têm motivo técnico registrado e continuam fora do ajuste.
+
+| Split | Riscos aprovados | Trajetórias oficiais | Com chamada | Recusados pelo construtor |
+| --- | ---: | ---: | ---: | ---: |
+| Treino | 294 | 21 | 5 | 273 |
+| Validação | 55 | 7 | 2 | 48 |
+| Teste | 72 | 0 | 0 | 72 |
+| Total | 421 | 28 | 7 | 393 |
+
+Os motivos mais frequentes foram a falta de uma regra capaz de conferir todas as afirmações de uma linha da curadoria (211), a falta de sustentação literal para campos normalizados (52), a posição da linha em relação à Âncora (36) e a delimitação da Fonte compartilhada entre grupos (26). O manifesto discrimina todos os motivos. Os 253 itens fora do contrato da reprojeção r01 estão fora deste lote de 421.
+
+A nova inspeção do tokenizer do E4B, na revisão fixada abaixo, mediu o alvo oficial de cada trajetória. O maior exemplo de treino tem 3.847 tokens e o de validação, 3.486. Os 28 cabem em `max_seq_length=4096` sem truncamento. O split de teste ficou vazio após a verificação das evidências, o que impede medir o desempenho independente nesta edição.
+
+Os dados locais ficam em `data/processed/guardiao-v2-oficial-r01/`. O manifesto tem SHA-256 `ee389b4d5be2e145654657ca19fc99638468391149dbc8e9e3348bb0315407a8`. O arquivo `revisao-trajetorias.jsonl` registra ID, split e motivo para cada recusa. `inspecao-tokens.json` guarda hashes dos arquivos de treino, validação e tokenizer, além dos histogramas.
+
+Para reproduzir a aprovação de um lote, forneça o recibo e cópias verificadas da reprojeção, das propostas e dos pacotes a `scripts/18_aplicar_aprovacao_v2.py`. No construtor `scripts/15_construir_trajetorias.py`, use `--aprovados`, `--pacotes`, `--fichas` e `--propostas`. Cada execução requer uma nova pasta de saída. O construtor interrompe a execução se os hashes divergirem do recibo.
+
+O pacote privado para o smoke inclui dois episódios focados do treino de grupos distintos. Um contém quatro eventos Apache e outro contém 7.469 eventos SSH. Para cada Âncora, a exportação considera as Fontes exclusivas do grupo e da Modalidade, até 24 horas antes. A janela completa preserva os contadores das consultas e a verificação da ausência de eventos. O exportador rejeita linhas posteriores na mesma Fonte e carimbos empatados em outra Fonte. O importador do smoke confirmou o hash de cada Recorte e os bytes e carimbos dos 7.473 eventos. Os alvos são `benign` e `suspicious`. A seleção pertence à pesquisa privada e fica separada da edição pública.
+
+## Simulação anterior à aprovação
 
 Em 30/11/2026, o construtor percorreu os 73 Recortes sem mudança detectada na reprojeção r01. Produziu **28 Trajetórias derivadas de ensaio** e encaminhou 45 Recortes para revisão. O conjunto de ensaio fica em `data/processed/guardiao-v2-trajetorias-simulacao-r02/`. A fila inicial de 348 e os 253 fora do contrato ficaram fora da simulação.
 
@@ -75,6 +100,6 @@ O maior exemplo de treino tem 3.847 tokens. O de validação tem 3.486. Todos os
 
 O script também lê um conjunto emitido por `12_revisar_dataset_v2.py`. Passe `--aprovados "$PROCESSADOS/<pasta-das-decisoes>"` e `--pacotes "$PROCESSADOS/<pasta-dos-pacotes-originais>"` na mesma chamada, com uma saída nova. Esse modo verifica as versões, os hashes dos manifestos e das decisões, o vínculo ao Recorte e a compatibilidade com a v12. Processa somente IDs aprovados da fila. Acrescenta o Contexto humano à seção confiável e usa exclusivamente o Risco de falso positivo registrado pelo responsável.
 
-Um risco vazio, uma correção de Veredito ou Severidade que ainda exija reconstruir a justificativa, ou Evidência que o modelo não consiga consultar devolvem o item à revisão. O resultado guarda o hash do Recorte original e o hash do que foi mostrado ao modelo. Um teste sintético percorre a criação do pacote, a ficha humana, a aplicação e a construção. Esse caminho ainda aguarda as decisões reais e a inspeção do conjunto final.
+Um risco vazio, uma correção de Veredito ou Severidade que ainda exija reconstruir a justificativa, ou Evidência que o modelo não consiga consultar devolvem o item à revisão. O resultado guarda o hash do Recorte original e o hash do que foi mostrado ao modelo. Um teste sintético percorre a criação do pacote, a ficha humana, a aplicação e a construção. O procedimento era prospectivo na data do ensaio. As decisões reais e a inspeção do conjunto final constam na seção do dataset oficial acima.
 
 [Contrato do Relato](../adr/0001-guardiao-contrato-v2-sobre-recortes.md) · [Ambiente e splits](../adr/0007-ambiente-ait-segue-os-splits-da-v12.md) · [Trajetórias derivadas](../adr/0009-sft-com-trajetorias-derivadas.md) · [Revisão humana](14-revisao-do-dataset-v2.md)

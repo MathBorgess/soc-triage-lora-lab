@@ -13,7 +13,7 @@ Ele tem duas partes:
 O [AGENTS.md](AGENTS.md) define o protocolo. As decisões estão em [docs/adr/](docs/adr/), e os
 termos no [GLOSSARY.md](GLOSSARY.md).
 
-## Estado em 29/11/2026
+## Estado em 30/11/2026
 
 | Frente | Estado |
 | --- | --- |
@@ -22,8 +22,8 @@ termos no [GLOSSARY.md](GLOSSARY.md).
 | Projetor, Ambiente de treino e 6 Ferramentas de leitura | Em código, com testes (`src/soc_triage/guardiao/`) |
 | Reprojeção da v12 para o contrato v2 | 421 Recortes reprojetados: 73 sem mudança e 348 na fila de revisão; 253 fora ([relatório](docs/curadoria/13-reprojecao-v2.md)) |
 | Recuperação dos 253 fora do contrato | 253 localizadores verificados nas Fontes. A reprojeção e a revisão de Evidência determinam a entrada de cada Recorte no v2. [Provas dos localizadores](docs/curadoria/14-recuperacao-de-localizadores.md) |
-| Revisão humana da fila v2 | 348 Recortes em 48 pacotes por grupo, com 2.060 citações conferidas nos logs de origem. [Guia de revisão](docs/curadoria/14-revisao-do-dataset-v2.md) |
-| Simulação das Trajetórias derivadas | Dos 73 Recortes sem mudança detectada, 28 produziram Trajetórias (21 de treino, 7 de validação) e 45 voltaram para revisão. Sete Trajetórias têm chamadas. [Contagens e histograma](docs/curadoria/15-dataset-v2.md) |
+| Revisão humana da fila v2 | 348 decisões aplicadas nos 48 pacotes. O responsável aprovou os riscos dos 421 Recortes reprojetados. [Guia de revisão](docs/curadoria/14-revisao-do-dataset-v2.md) |
+| Dataset oficial do Guardião v2 | 21 Trajetórias de treino, 7 de validação e nenhuma de teste. A edição pública contém 1 de treino e 2 de validação. [Relatório](docs/curadoria/15-dataset-v2.md) · [Dataset no Hub](https://huggingface.co/datasets/MathBorgess/soc-triage-guardiao-v2) |
 | Contrato v2 do Relato | Em código desde 30/11: relato, portão, recompensa, Tier e prompt v2 (`src/soc_triage/guardiao/`) |
 | Encaixe no Colab | E4B em 4 bits coube na L4 e na T4. Na TPU V5E1 ele não treina ([ADR 0015](docs/adr/0015-tpu-v5e-com-tunix-para-o-e4b.md)). O 26B-A4B só será testado se uma A100 alocar |
 | Treino do Guardião | Não começou |
@@ -32,7 +32,7 @@ termos no [GLOSSARY.md](GLOSSARY.md).
 
 Cada passo depende do anterior, salvo quando marcado como paralelo.
 
-**1. Revisar os pacotes do contrato v2 (responsável).** Os 48 pacotes preservam os grupos e splits da v12. A ficha de cada grupo acompanha a Evidência que sustenta o rótulo original e o motivo de revisão. O responsável registra a decisão e o Risco de falso positivo. Comece por um grupo do treino e preserve o Teste real para a avaliação final. [Guia e comandos](docs/curadoria/14-revisao-do-dataset-v2.md)
+**1. Resolver as lacunas de Evidência.** O responsável aprovou os riscos dos 421 Recortes e os rótulos da fila. O construtor identificou 393 Recortes que ainda precisam de um comparador, de normalização rastreável ou de outra Evidência para admitir o alvo. [Motivos e contagens](docs/curadoria/15-dataset-v2.md)
 
 **2. Contrato v2 em código.** Feito em 30/11 (PR #12).
 - **Relato:** o schema Pydantic com Evidência, Cadeia de evidências, Handoff, Tier sugerido e
@@ -44,7 +44,7 @@ Cada passo depende do anterior, salvo quando marcado como paralelo.
     ([ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md) e
     [ADR 0008](docs/adr/0008-matriz-de-custo-e-peso-de-custo.md)).
 
-**3. Dataset v2 e Trajetórias derivadas.** Atribuir os valores oficiais de Risco de falso positivo durante a revisão humana, resolver os casos encaminhados pelo construtor e repetir a inspeção de tokens nos grupos aceitos. O responsável aprovou 4.096 tokens para esta versão após medir até 3.847 no treino e 3.486 na validação. [Relatório do dataset v2](docs/curadoria/15-dataset-v2.md)
+**3. Dataset v2 e Trajetórias derivadas.** A inspeção oficial confirmou os limites de 3.847 tokens no treino e 3.486 na validação. Use a janela aprovada de 4.096 e repita a inspeção a cada expansão. [Manifesto e inspeção](docs/curadoria/15-dataset-v2.md)
 
 **4. SFT do E4B.**
 - **No Colab:** QLoRA na L4, com os números oficiais. A TPU V5E1 não comporta o treino do E4B
