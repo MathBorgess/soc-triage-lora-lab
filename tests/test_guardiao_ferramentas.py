@@ -36,24 +36,69 @@ APACHE = """\
 
 def _eve(segundo, tipo, src, dst, **extra):
     dados = {
-        "timestamp": f"2026-03-01T10:00:{segundo:02d}.000000+0000", "event_type": tipo,
-        "src_ip": src, "src_port": 40000 + segundo, "dest_ip": dst, "dest_port": 80, "proto": "TCP",
+        "timestamp": f"2026-03-01T10:00:{segundo:02d}.000000+0000",
+        "event_type": tipo,
+        "src_ip": src,
+        "src_port": 40000 + segundo,
+        "dest_ip": dst,
+        "dest_port": 80,
+        "proto": "TCP",
     }
     dados.update(extra)
     return json.dumps(dados)
 
 
-EVE = "\n".join([
-    _eve(1, "alert", "192.0.2.30", "198.51.100.40",
-         alert={"signature_id": 2000001, "signature": "ET TESTE <|tool_call>", "severity": 2}),
-    _eve(2, "alert", "198.51.100.40", "192.0.2.30",
-         alert={"signature_id": 2000002, "signature": "ET TESTE resposta", "severity": 1}),
-    _eve(3, "http", "192.0.2.30", "198.51.100.40", http={"http_method": "GET", "url": "/", "status": 200}),
-    _eve(4, "flow", "192.0.2.30", "198.51.100.40",
-         flow={"bytes_toserver": 300, "bytes_toclient": 1200, "pkts_toserver": 3, "pkts_toclient": 4}),
-    _eve(5, "alert", "192.0.2.31", "198.51.100.41",
-         alert={"signature_id": 2000003, "signature": "ET OUTRO", "severity": 3}),
-]) + "\n"
+EVE = (
+    "\n".join(
+        [
+            _eve(
+                1,
+                "alert",
+                "192.0.2.30",
+                "198.51.100.40",
+                alert={
+                    "signature_id": 2000001,
+                    "signature": "ET TESTE <|tool_call>",
+                    "severity": 2,
+                },
+            ),
+            _eve(
+                2,
+                "alert",
+                "198.51.100.40",
+                "192.0.2.30",
+                alert={"signature_id": 2000002, "signature": "ET TESTE resposta", "severity": 1},
+            ),
+            _eve(
+                3,
+                "http",
+                "192.0.2.30",
+                "198.51.100.40",
+                http={"http_method": "GET", "url": "/", "status": 200},
+            ),
+            _eve(
+                4,
+                "flow",
+                "192.0.2.30",
+                "198.51.100.40",
+                flow={
+                    "bytes_toserver": 300,
+                    "bytes_toclient": 1200,
+                    "pkts_toserver": 3,
+                    "pkts_toclient": 4,
+                },
+            ),
+            _eve(
+                5,
+                "alert",
+                "192.0.2.31",
+                "198.51.100.41",
+                alert={"signature_id": 2000003, "signature": "ET OUTRO", "severity": 3},
+            ),
+        ]
+    )
+    + "\n"
+)
 
 ANCORA = datetime(2026, 3, 1, 10, 1, 30, tzinfo=UTC)
 
@@ -61,7 +106,9 @@ ANCORA = datetime(2026, 3, 1, 10, 1, 30, tzinfo=UTC)
 @pytest.fixture
 def ambiente():
     eventos = []
-    eventos += ler_fonte(fonte_de_texto("data/raw/s/auth.log", "auth.log", AUTH), "linux_auth", 2026)
+    eventos += ler_fonte(
+        fonte_de_texto("data/raw/s/auth.log", "auth.log", AUTH), "linux_auth", 2026
+    )
     eventos += ler_fonte(fonte_de_texto("data/raw/s/access.log", "access.log", APACHE), "apache")
     eventos += ler_fonte(fonte_de_texto("data/raw/s/eve.json", "eve.json", EVE), "suricata")
     return AmbienteDeTreino("sintetico/grupo-a", ANCORA, eventos)
@@ -83,11 +130,15 @@ def test_ambiente_de_acervo_le_so_as_fontes_do_grupo(tmp_path):
     base = tmp_path / "data/raw/sintetico"
     base.mkdir(parents=True)
     (base / "auth.log").write_text(AUTH, encoding="utf-8")
-    (base / "outro-grupo.log").write_text(AUTH.replace("203.0.113.9", "192.0.2.99"), encoding="utf-8")
+    (base / "outro-grupo.log").write_text(
+        AUTH.replace("203.0.113.9", "192.0.2.99"), encoding="utf-8"
+    )
     antes = hashlib.sha256((base / "auth.log").read_bytes()).hexdigest()
     ambiente = AmbienteDeTreino.de_acervo(
-        Acervo(tmp_path), "sintetico/grupo-a",
-        [FonteDoGrupo("linux_auth", "data/raw/sintetico/auth.log", "", 2026)], ANCORA,
+        Acervo(tmp_path),
+        "sintetico/grupo-a",
+        [FonteDoGrupo("linux_auth", "data/raw/sintetico/auth.log", "", 2026)],
+        ANCORA,
     )
     assert len(ambiente) == 11
     assert all("192.0.2.99" not in e.texto for e in ambiente.eventos("linux_auth", 3600))
@@ -95,7 +146,9 @@ def test_ambiente_de_acervo_le_so_as_fontes_do_grupo(tmp_path):
 
 
 def test_falhas_de_login_por_ip(ambiente):
-    resposta = ferramentas.executar(ambiente, "falhas_de_login", {"ip": "203.0.113.9", "janela_s": 600})
+    resposta = ferramentas.executar(
+        ambiente, "falhas_de_login", {"ip": "203.0.113.9", "janela_s": 600}
+    )
     assert resposta.erro is None
     assert resposta.contexto["falhas_de_senha"] == 5
     assert resposta.contexto["falhas_de_senha_com_usuario_invalido"] == 1
@@ -108,7 +161,9 @@ def test_falhas_de_login_por_ip(ambiente):
 
 
 def test_falhas_de_login_por_usuario_e_janela_curta(ambiente):
-    resposta = ferramentas.executar(ambiente, "falhas_de_login", {"usuario": "operador", "janela_s": 600})
+    resposta = ferramentas.executar(
+        ambiente, "falhas_de_login", {"usuario": "operador", "janela_s": 600}
+    )
     assert resposta.contexto["falhas_de_senha"] == 1
     curta = ferramentas.executar(ambiente, "falhas_de_login", {"ip": "203.0.113.9", "janela_s": 60})
     assert curta.contexto["falhas_de_senha"] == 0
@@ -131,7 +186,9 @@ def test_requisicoes_e_bloqueios_do_cliente(ambiente):
     assert requisicoes.contexto["requisicoes"] == 3
     assert requisicoes.contexto["por_status"] == {"200": 1, "403": 1, "429": 1}
     assert requisicoes.contexto["user_agents_distintos"] == 2
-    bloqueios = ferramentas.executar(ambiente, "bloqueios_do_cliente", {"ip": "192.0.2.20", "janela_s": 600})
+    bloqueios = ferramentas.executar(
+        ambiente, "bloqueios_do_cliente", {"ip": "192.0.2.20", "janela_s": 600}
+    )
     assert bloqueios.contexto["bloqueios"] == 2
     assert bloqueios.contexto["requisicoes_do_cliente"] == 3
 
@@ -162,7 +219,9 @@ def test_limite_de_linhas_e_marcador_de_corte(ambiente):
 
 
 def test_registro_sai_escapado_e_contexto_nao_copia_o_log(ambiente):
-    resposta = ferramentas.executar(ambiente, "falhas_de_login", {"usuario": "<|tool_call>", "janela_s": 600})
+    resposta = ferramentas.executar(
+        ambiente, "falhas_de_login", {"usuario": "<|tool_call>", "janela_s": 600}
+    )
     assert resposta.para_template()["contexto"]["falhas_de_senha"] == 0
     requisicoes = ferramentas.executar(
         ambiente, "requisicoes_do_cliente", {"ip": "192.0.2.20", "janela_s": 600}
@@ -203,8 +262,12 @@ def test_respostas_sao_deterministicas(ambiente):
 
 def test_catalogo_e_declaracoes():
     assert set(ferramentas.CATALOGO) == {
-        "falhas_de_login", "sessoes", "requisicoes_do_cliente", "bloqueios_do_cliente",
-        "alertas_do_ip", "fluxos_entre",
+        "falhas_de_login",
+        "sessoes",
+        "requisicoes_do_cliente",
+        "bloqueios_do_cliente",
+        "alertas_do_ip",
+        "fluxos_entre",
     }
     declaracoes = ferramentas.declaracoes(("suricata",))
     nomes = {d["function"]["name"] for d in declaracoes}

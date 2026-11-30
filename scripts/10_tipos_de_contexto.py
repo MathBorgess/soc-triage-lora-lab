@@ -83,25 +83,31 @@ def main() -> int:
     saida = [
         "# Tipos de linha de Contexto na v12",
         "",
-        (f"> Gerado por `scripts/10_tipos_de_contexto.py` em {date.today():%d/%m/%Y}, com as regras "
-        f"`{VERSAO_REGRAS}` de `soc_triage.guardiao.tipos_de_contexto`. Python "
-        f"{platform.python_version()}. A entrada é `data/processed/soc-triage-v12/splits/revisao.csv` "
-        f"({total} Recortes), fora do Git."),
+        (
+            f"> Gerado por `scripts/10_tipos_de_contexto.py` em {date.today():%d/%m/%Y}, com as regras "
+            f"`{VERSAO_REGRAS}` de `soc_triage.guardiao.tipos_de_contexto`. Python "
+            f"{platform.python_version()}. A entrada é `data/processed/soc-triage-v12/splits/revisao.csv` "
+            f"({total} Recortes), fora do Git."
+        ),
         "",
         "## Pergunta",
         "",
-        (f"O ADR 0009 define o catálogo final de Ferramentas de leitura como os tipos de linha de "
-        f"Contexto que aparecem em pelo menos {MINIMO_DE_RECORTES} Recortes da v12. Cada linha de "
-        "Contexto desses tipos vira uma chamada numa Trajetória derivada. Este relatório conta os "
-        "tipos."),
+        (
+            f"O ADR 0009 define o catálogo final de Ferramentas de leitura como os tipos de linha de "
+            f"Contexto que aparecem em pelo menos {MINIMO_DE_RECORTES} Recortes da v12. Cada linha de "
+            "Contexto desses tipos vira uma chamada numa Trajetória derivada. Este relatório conta os "
+            "tipos."
+        ),
         "",
         "## Como contei",
         "",
-        ("A v12 não separa Contexto de Registro. Uma linha da entrada conta como Contexto quando não é "
-        "linha de evento (carimbo, JSON ou campos de um evento, sem palavras de resumo) nem cabeçalho "
-        "que copia texto do log (user-agent, host do Windows). Cada tipo tem uma regra de vocabulário. "
-        "Um Recorte tem o tipo quando alguma linha de Contexto dele casa com a regra. As regras são "
-        "heurísticas: servem para decidir o catálogo, não para gerar Trajetórias."),
+        (
+            "A v12 não separa Contexto de Registro. Uma linha da entrada conta como Contexto quando não é "
+            "linha de evento (carimbo, JSON ou campos de um evento, sem palavras de resumo) nem cabeçalho "
+            "que copia texto do log (user-agent, host do Windows). Cada tipo tem uma regra de vocabulário. "
+            "Um Recorte tem o tipo quando alguma linha de Contexto dele casa com a regra. As regras são "
+            "heurísticas: servem para decidir o catálogo, não para gerar Trajetórias."
+        ),
         "",
         "## Tipos que viram ferramenta",
         "",
@@ -113,26 +119,45 @@ def main() -> int:
         modalidades = Counter(linha["origem"] for linha in grupo)
         decisao = "entra" if len(grupo) >= MINIMO_DE_RECORTES else "sai (abaixo de 20)"
         exemplos = ", ".join(f"`{linha['id']}`" for linha in grupo[:3]) or "—"
-        linhas_ferramenta.append([
-            f"`{nome}`", modalidade, "sim" if nome in CATALOGO else "não", len(grupo), treino,
-            ", ".join(f"{m} {modalidades[m]}" for m in MODALIDADES if modalidades[m]) or "—",
-            decisao, exemplos,
-        ])
+        linhas_ferramenta.append(
+            [
+                f"`{nome}`",
+                modalidade,
+                "sim" if nome in CATALOGO else "não",
+                len(grupo),
+                treino,
+                ", ".join(f"{m} {modalidades[m]}" for m in MODALIDADES if modalidades[m]) or "—",
+                decisao,
+                exemplos,
+            ]
+        )
     saida += tabela_md(
-        ["Tipo", "Modalidade na arquitetura", "Implementada", "Recortes", "No treino",
-         "Por Modalidade", f"Regra dos {MINIMO_DE_RECORTES}", "Exemplos"],
+        [
+            "Tipo",
+            "Modalidade na arquitetura",
+            "Implementada",
+            "Recortes",
+            "No treino",
+            "Por Modalidade",
+            f"Regra dos {MINIMO_DE_RECORTES}",
+            "Exemplos",
+        ],
         linhas_ferramenta,
         "lllrrlll",
     )
     saida += [
         "",
-        ("\"Implementada\" diz se a ferramenta já está em `soc_triage.guardiao.ferramentas`. Esta "
-        "rodada implementou as sete de linux_auth, apache e suricata."),
+        (
+            '"Implementada" diz se a ferramenta já está em `soc_triage.guardiao.ferramentas`. Esta '
+            "rodada implementou as sete de linux_auth, apache e suricata."
+        ),
         "",
         "## Tipos que o Projetor ou a curadoria escrevem",
         "",
-        ("Estes tipos não viram ferramenta: o ADR 0009 diz que o Projetor continua escrevendo no "
-        "Contexto o que não está nos logs."),
+        (
+            "Estes tipos não viram ferramenta: o ADR 0009 diz que o Projetor continua escrevendo no "
+            "Contexto o que não está nos logs."
+        ),
         "",
     ]
     linhas_projetor = []
@@ -141,10 +166,14 @@ def main() -> int:
             continue
         grupo = por_tipo.get(tipo.nome, [])
         modalidades = Counter(linha["origem"] for linha in grupo)
-        linhas_projetor.append([
-            f"`{tipo.nome}`", tipo.descricao, len(grupo),
-            ", ".join(f"{m} {modalidades[m]}" for m in MODALIDADES if modalidades[m]) or "—",
-        ])
+        linhas_projetor.append(
+            [
+                f"`{tipo.nome}`",
+                tipo.descricao,
+                len(grupo),
+                ", ".join(f"{m} {modalidades[m]}" for m in MODALIDADES if modalidades[m]) or "—",
+            ]
+        )
     saida += tabela_md(["Tipo", "O que é", "Recortes", "Por Modalidade"], linhas_projetor, "llrl")
     saida += [
         "",
@@ -172,23 +201,29 @@ def main() -> int:
         f"- Pela regra do ADR 0009, ficam abaixo de {MINIMO_DE_RECORTES} Recortes: "
         + ", ".join(f"`{nome}` ({contagem[nome]})" for nome in abaixo)
         + ".",
-        (f"- `sudo` foi pedida nesta rodada e está implementada, mas aparece em {contagem['sudo']} "
-        "Recortes. A maior parte do sudo da v12 está em linhas de evento (Registro), não em linhas "
-        "de Contexto. Manter ou tirar a ferramenta é decisão do responsável."),
+        (
+            f"- `sudo` foi pedida nesta rodada e está implementada, mas aparece em {contagem['sudo']} "
+            "Recortes. A maior parte do sudo da v12 está em linhas de evento (Registro), não em linhas "
+            "de Contexto. Manter ou tirar a ferramenta é decisão do responsável."
+        ),
         (
             f"- Em sysmon, `arvore_de_processos` tem {em_sysmon['arvore_de_processos']} Recortes, "
             f"`conexoes_do_processo` tem {em_sysmon['conexoes_do_processo']} e `eventos_do_host` "
             f"tem {em_sysmon['eventos_do_host']}. `eventos_do_host` passa da regra "
             f"({contagem['eventos_do_host']}) só pela contagem genérica de linhas e registros em "
-            "linux_auth e suricata, a \"contagem genérica\" da arquitetura. O sysmon da v12 quase não "
+            'linux_auth e suricata, a "contagem genérica" da arquitetura. O sysmon da v12 quase não '
             f"tem linhas de resumo: {sem_contexto['sysmon']} dos {recortes_por_modalidade['sysmon']} "
             "Recortes de sysmon só têm linhas de evento, e o processo pai está dentro da linha do "
             "evento (`ParentImage=`), que é Registro."
         ),
-        ("- `fonte_e_relogio` e `legenda_e_pseudonimos` são cabeçalhos do Projetor, não informação "
-        "que a ferramenta busca."),
-        ("- A contagem é heurística. Antes de gerar Trajetórias derivadas, cada linha de Contexto "
-        "precisa de um tipo atribuído pelo perfil do Projetor que a escreveu, como prevê o ADR 0009."),
+        (
+            "- `fonte_e_relogio` e `legenda_e_pseudonimos` são cabeçalhos do Projetor, não informação "
+            "que a ferramenta busca."
+        ),
+        (
+            "- A contagem é heurística. Antes de gerar Trajetórias derivadas, cada linha de Contexto "
+            "precisa de um tipo atribuído pelo perfil do Projetor que a escreveu, como prevê o ADR 0009."
+        ),
         "",
     ]
     args.relatorio.parent.mkdir(parents=True, exist_ok=True)

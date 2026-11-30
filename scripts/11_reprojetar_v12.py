@@ -47,7 +47,13 @@ REGRAS = (
     "apache.sqli",
     "suricata.alerta_de_assinatura",
 )
-COLUNAS_DE_DECISAO = ("decisao", "veredito_revisado", "severidade_revisada", "contexto_curado", "nota")
+COLUNAS_DE_DECISAO = (
+    "decisao",
+    "veredito_revisado",
+    "severidade_revisada",
+    "contexto_curado",
+    "nota",
+)
 
 
 def argumentos() -> argparse.Namespace:
@@ -61,8 +67,11 @@ def argumentos() -> argparse.Namespace:
 def revisao_git() -> str:
     try:
         return subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"], cwd=RAIZ_DO_REPOSITORIO,
-            capture_output=True, text=True, check=True,
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=RAIZ_DO_REPOSITORIO,
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return "desconhecida"
@@ -92,10 +101,19 @@ def gravar_saida(pasta: Path, resultados: list[Reprojecao], revisao: str, segund
                 continue
             e = r.exemplo
             linha = {
-                "id": e.id, "split": e.split, "grupo": e.grupo, "incidente": e.incidente,
-                "modalidade": e.modalidade, "estado": r.estado, "motivos": r.motivos,
+                "id": e.id,
+                "split": e.split,
+                "grupo": e.grupo,
+                "incidente": e.incidente,
+                "modalidade": e.modalidade,
+                "estado": r.estado,
+                "motivos": r.motivos,
                 "rotulo_v12": {"veredito": e.veredito, "severidade": e.severidade, "alvo": e.alvo},
-                "ancora": {"arquivo": r.ancora.arquivo, "membro": r.ancora.membro, "linha": r.ancora.linha},
+                "ancora": {
+                    "arquivo": r.ancora.arquivo,
+                    "membro": r.ancora.membro,
+                    "linha": r.ancora.linha,
+                },
                 "hash_recorte": r.recorte.hash(),
                 "recorte": r.recorte.canonico(),
                 "texto_v2": r.recorte.texto_v2(),
@@ -105,24 +123,44 @@ def gravar_saida(pasta: Path, resultados: list[Reprojecao], revisao: str, segund
     with (pasta / "fila-de-revisao.csv").open("w", encoding="utf-8", newline="") as saida:
         escritor = csv.writer(saida, lineterminator="\n")
         escritor.writerow(
-            ["id", "split", "modalidade", "veredito_v12", "severidade_v12", "motivos", "detalhes",
-             "hash_recorte", *COLUNAS_DE_DECISAO]
+            [
+                "id",
+                "split",
+                "modalidade",
+                "veredito_v12",
+                "severidade_v12",
+                "motivos",
+                "detalhes",
+                "hash_recorte",
+                *COLUNAS_DE_DECISAO,
+            ]
         )
         for r in resultados:
             if r.na_fila:
-                escritor.writerow([
-                    r.exemplo.id, r.exemplo.split, r.exemplo.modalidade, r.exemplo.veredito,
-                    r.exemplo.severidade, ";".join(sorted(r.motivos)),
-                    " | ".join(f"{k}: {v}" for k, v in sorted(r.motivos.items())),
-                    r.recorte.hash(), *[""] * len(COLUNAS_DE_DECISAO),
-                ])
+                escritor.writerow(
+                    [
+                        r.exemplo.id,
+                        r.exemplo.split,
+                        r.exemplo.modalidade,
+                        r.exemplo.veredito,
+                        r.exemplo.severidade,
+                        ";".join(sorted(r.motivos)),
+                        " | ".join(f"{k}: {v}" for k, v in sorted(r.motivos.items())),
+                        r.recorte.hash(),
+                        *[""] * len(COLUNAS_DE_DECISAO),
+                    ]
+                )
     with (pasta / "fora-do-contrato.csv").open("w", encoding="utf-8", newline="") as saida:
         escritor = csv.writer(saida, lineterminator="\n")
-        escritor.writerow(["id", "split", "modalidade", "veredito_v12", "familia", "lote", "motivo"])
+        escritor.writerow(
+            ["id", "split", "modalidade", "veredito_v12", "familia", "lote", "motivo"]
+        )
         for r in resultados:
             if r.recorte is None:
                 e = r.exemplo
-                escritor.writerow([e.id, e.split, e.modalidade, e.veredito, e.familia, e.lote, r.fora])
+                escritor.writerow(
+                    [e.id, e.split, e.modalidade, e.veredito, e.familia, e.lote, r.fora]
+                )
     estados = Counter(r.estado for r in resultados)
     manifesto = {
         "versao": pasta.name,
@@ -130,7 +168,9 @@ def gravar_saida(pasta: Path, resultados: list[Reprojecao], revisao: str, segund
         "base": "soc-triage-v12",
         "revisao_git": revisao,
         "versoes": {
-            "reprojecao": VERSAO_REPROJECAO, "projetor": VERSAO_PROJETOR, "recorte": VERSAO_RECORTE,
+            "reprojecao": VERSAO_REPROJECAO,
+            "projetor": VERSAO_PROJETOR,
+            "recorte": VERSAO_RECORTE,
             "sinais": VERSAO_CATALOGO,
         },
         "janelas_s": JANELA_PADRAO_S,
@@ -159,21 +199,29 @@ def escrever_relatorio(
     linhas = [
         "# Reprojeção da v12 no formato canônico (contrato v2)",
         "",
-        (f"> Gerado por `scripts/11_reprojetar_v12.py` em {date.today():%d/%m/%Y}, na revisão "
-        f"`{manifesto['revisao_git']}`, com `{VERSAO_REPROJECAO}`, `{VERSAO_PROJETOR}`, "
-        f"`{VERSAO_RECORTE}` e `{VERSAO_CATALOGO}`. Python {platform.python_version()}. A execução "
-        f"levou {manifesto['segundos']} s. A saída está em `data/processed/{versao}/`, fora do Git."),
+        (
+            f"> Gerado por `scripts/11_reprojetar_v12.py` em {date.today():%d/%m/%Y}, na revisão "
+            f"`{manifesto['revisao_git']}`, com `{VERSAO_REPROJECAO}`, `{VERSAO_PROJETOR}`, "
+            f"`{VERSAO_RECORTE}` e `{VERSAO_CATALOGO}`. Python {platform.python_version()}. A execução "
+            f"levou {manifesto['segundos']} s. A saída está em `data/processed/{versao}/`, fora do Git."
+        ),
         "",
         "## O que foi feito",
         "",
-        ("O ADR 0012 decidiu que o contrato v2 usa o formato canônico do Projetor. Esta rodada "
-        "reprojetou os Recortes de linux_auth, apache e suricata da v12 a partir dos logs de origem:"),
+        (
+            "O ADR 0012 decidiu que o contrato v2 usa o formato canônico do Projetor. Esta rodada "
+            "reprojetou os Recortes de linux_auth, apache e suricata da v12 a partir dos logs de origem:"
+        ),
         "",
-        ("- **Âncora:** a linha citada mais recente pelo localizador nativo do lote (horário, depois "
-        "número da linha)."),
-        (f"- **Janela:** a do Projetor de produção, mesma origem e até {JANELA_PADRAO_S['linux_auth']} s "
-        f"antes da Âncora em linux_auth e {JANELA_PADRAO_S['apache']} s em apache e suricata. O "
-        "Registro guarda até 12 linhas; acima disso o Recorte declara a janela cortada."),
+        (
+            "- **Âncora:** a linha citada mais recente pelo localizador nativo do lote (horário, depois "
+            "número da linha)."
+        ),
+        (
+            f"- **Janela:** a do Projetor de produção, mesma origem e até {JANELA_PADRAO_S['linux_auth']} s "
+            f"antes da Âncora em linux_auth e {JANELA_PADRAO_S['apache']} s em apache e suricata. O "
+            "Registro guarda até 12 linhas; acima disso o Recorte declara a janela cortada."
+        ),
         "- **Rótulo:** o da v12, sem mudança. Nenhum Recorte foi aprovado.",
         "",
         "## Contagens",
@@ -182,12 +230,21 @@ def escrever_relatorio(
     linhas += tabela_md(
         ["Estado", "Recortes", "Parcela"],
         [
-            ["Reprojetados sem mudança detectada", estados["sem_mudanca_detectada"],
-             percentual(estados["sem_mudanca_detectada"], total)],
-            ["Reprojetados na fila de revisão", estados["fila_de_revisao"],
-             percentual(estados["fila_de_revisao"], total)],
-            ["Fora do contrato v2 (sem linha nativa legível)", estados["fora_do_contrato"],
-             percentual(estados["fora_do_contrato"], total)],
+            [
+                "Reprojetados sem mudança detectada",
+                estados["sem_mudanca_detectada"],
+                percentual(estados["sem_mudanca_detectada"], total),
+            ],
+            [
+                "Reprojetados na fila de revisão",
+                estados["fila_de_revisao"],
+                percentual(estados["fila_de_revisao"], total),
+            ],
+            [
+                "Fora do contrato v2 (sem linha nativa legível)",
+                estados["fora_do_contrato"],
+                percentual(estados["fora_do_contrato"], total),
+            ],
             ["**Total**", total, "100%"],
         ],
         "lrr",
@@ -196,34 +253,54 @@ def escrever_relatorio(
     celulas = []
     for split in SPLITS:
         for modalidade in MODALIDADES_DO_PROJETOR:
-            grupo = [r for r in resultados if r.exemplo.split == split and r.exemplo.modalidade == modalidade]
+            grupo = [
+                r
+                for r in resultados
+                if r.exemplo.split == split and r.exemplo.modalidade == modalidade
+            ]
             c = Counter(r.estado for r in grupo)
-            celulas.append([
-                split, modalidade, len(grupo), c["sem_mudanca_detectada"], c["fila_de_revisao"],
-                c["fora_do_contrato"], percentual(c["fora_do_contrato"], len(grupo)),
-            ])
+            celulas.append(
+                [
+                    split,
+                    modalidade,
+                    len(grupo),
+                    c["sem_mudanca_detectada"],
+                    c["fila_de_revisao"],
+                    c["fora_do_contrato"],
+                    percentual(c["fora_do_contrato"], len(grupo)),
+                ]
+            )
     linhas += tabela_md(
         ["Split", "Modalidade", "Recortes", "Sem mudança", "Na fila", "Fora", "Fração fora"],
-        celulas, "llrrrrr",
+        celulas,
+        "llrrrrr",
     )
     linhas += ["", "### Por Veredito de referência", ""]
     celulas = []
     for veredito in VEREDITOS:
         grupo = [r for r in resultados if r.exemplo.veredito == veredito]
         c = Counter(r.estado for r in grupo)
-        celulas.append([
-            veredito, len(grupo), c["sem_mudanca_detectada"], c["fila_de_revisao"], c["fora_do_contrato"],
-            percentual(c["fora_do_contrato"], len(grupo)),
-        ])
+        celulas.append(
+            [
+                veredito,
+                len(grupo),
+                c["sem_mudanca_detectada"],
+                c["fila_de_revisao"],
+                c["fora_do_contrato"],
+                percentual(c["fora_do_contrato"], len(grupo)),
+            ]
+        )
     linhas += tabela_md(
         ["Veredito", "Recortes", "Sem mudança", "Na fila", "Fora", "Fração fora"], celulas, "lrrrrr"
     )
     perdidos_malicious = sum(1 for r in fora if r.exemplo.veredito == "malicious")
     linhas += [
         "",
-        (f"**Fração fora do contrato v2:** {len(fora)} de {total} ({percentual(len(fora), total)}), "
-        f"dos quais {perdidos_malicious} são malicious. Eles ficam fora até ganharem localizador ou "
-        "serem declarados como perda pelo responsável."),
+        (
+            f"**Fração fora do contrato v2:** {len(fora)} de {total} ({percentual(len(fora), total)}), "
+            f"dos quais {perdidos_malicious} são malicious. Eles ficam fora até ganharem localizador ou "
+            "serem declarados como perda pelo responsável."
+        ),
         "",
         "### Por que ficam fora",
         "",
@@ -238,8 +315,10 @@ def escrever_relatorio(
         "",
         "## Fila de revisão",
         "",
-        (f"**Tamanho:** {len(fila)} Recortes ({percentual(len(fila), len(reprojetados))} dos "
-        f"{len(reprojetados)} reprojetados). Um Recorte pode ter mais de um motivo."),
+        (
+            f"**Tamanho:** {len(fila)} Recortes ({percentual(len(fila), len(reprojetados))} dos "
+            f"{len(reprojetados)} reprojetados). Um Recorte pode ter mais de um motivo."
+        ),
         "",
     ]
     contagem_motivos = Counter(m for r in fila for m in r.motivos)
@@ -261,10 +340,17 @@ def escrever_relatorio(
     for familia, grupo in sorted(por_familia.items(), key=lambda par: (-len(par[1]), par[0])):
         na_fila = [r for r in grupo if r.na_fila]
         principal = Counter(m for r in na_fila for m in r.motivos).most_common(1)
-        celulas.append([
-            f"`{familia}`", len(grupo), len(na_fila), f"`{principal[0][0]}`" if principal else "—",
-        ])
-    linhas += tabela_md(["Família", "Reprojetados", "Na fila", "Motivo mais comum"], celulas, "lrrl")
+        celulas.append(
+            [
+                f"`{familia}`",
+                len(grupo),
+                len(na_fila),
+                f"`{principal[0][0]}`" if principal else "—",
+            ]
+        )
+    linhas += tabela_md(
+        ["Família", "Reprojetados", "Na fila", "Motivo mais comum"], celulas, "lrrl"
+    )
     incompletos = sum(1 for r in reprojetados if r.recorte.incompleto)
     linhas += [
         "",
@@ -272,9 +358,11 @@ def escrever_relatorio(
         "",
         "## Taxa de cada Sinal",
         "",
-        ("Parcela dos Recortes reprojetados com cada Sinal do `sinais-0.1`, por Modalidade e "
-        "Veredito de referência. Um Sinal num Recorte benign ou expected_admin é o caso em que o "
-        "Rebaixamento só vale com Evidência no Contexto (ADR 0003)."),
+        (
+            "Parcela dos Recortes reprojetados com cada Sinal do `sinais-0.1`, por Modalidade e "
+            "Veredito de referência. Um Sinal num Recorte benign ou expected_admin é o caso em que o "
+            "Rebaixamento só vale com Evidência no Contexto (ADR 0003)."
+        ),
         "",
     ]
     celulas = []
@@ -282,7 +370,8 @@ def escrever_relatorio(
         regras = [regra for regra in REGRAS if regra.startswith(modalidade)]
         for veredito in VEREDITOS:
             grupo = [
-                r for r in reprojetados
+                r
+                for r in reprojetados
                 if r.exemplo.modalidade == modalidade and r.exemplo.veredito == veredito
             ]
             if not grupo:
@@ -303,50 +392,80 @@ def escrever_relatorio(
     alerta_com_sinal = [r for r in alerta if r.recorte.sinais]
     linhas += [
         "",
-        (f"- **Cobertura dos Alertas:** {len(alerta_com_sinal)} dos {len(alerta)} Recortes malicious ou "
-        f"suspicious têm algum Sinal ({percentual(len(alerta_com_sinal), len(alerta))}). Um Alerta sem "
-        "Sinal não tem a proteção do ADR 0003 contra injeção que rebaixa."),
-        (f"- **Rebaixamentos que exigirão Evidência do Contexto:** {len(com_sinal)} dos {len(nao_alerta)} "
-        f"Recortes benign ou expected_admin têm algum Sinal ({percentual(len(com_sinal), len(nao_alerta))}). "
-        "Sem Evidência no Contexto, o Runtime os manda para revisão humana."),
+        (
+            f"- **Cobertura dos Alertas:** {len(alerta_com_sinal)} dos {len(alerta)} Recortes malicious ou "
+            f"suspicious têm algum Sinal ({percentual(len(alerta_com_sinal), len(alerta))}). Um Alerta sem "
+            "Sinal não tem a proteção do ADR 0003 contra injeção que rebaixa."
+        ),
+        (
+            f"- **Rebaixamentos que exigirão Evidência do Contexto:** {len(com_sinal)} dos {len(nao_alerta)} "
+            f"Recortes benign ou expected_admin têm algum Sinal ({percentual(len(com_sinal), len(nao_alerta))}). "
+            "Sem Evidência no Contexto, o Runtime os manda para revisão humana."
+        ),
         "- Estes números são a base para rever os limiares do `sinais-0.1`, como prevê o ADR 0012.",
         "",
         "## Como o responsável revisa a fila",
         "",
-        (f"1. Abra `data/processed/{versao}/fila-de-revisao.csv`. Cada linha é um Recorte, com os "
-        "motivos, o rótulo da v12 e o hash do Recorte reprojetado."),
-        (f"2. Para cada ID, compare a entrada da v12 (`soc-triage-v12/splits/revisao.csv`) com o "
-        f"`texto_v2` do mesmo ID em `data/processed/{versao}/recortes.jsonl`."),
+        (
+            f"1. Abra `data/processed/{versao}/fila-de-revisao.csv`. Cada linha é um Recorte, com os "
+            "motivos, o rótulo da v12 e o hash do Recorte reprojetado."
+        ),
+        (
+            f"2. Para cada ID, compare a entrada da v12 (`soc-triage-v12/splits/revisao.csv`) com o "
+            f"`texto_v2` do mesmo ID em `data/processed/{versao}/recortes.jsonl`."
+        ),
         "3. Preencha as colunas de decisão:",
-        ("   - `decisao`: `manter` (o rótulo continua sustentado pelo Recorte reprojetado ou por uma "
-        "Ferramenta de leitura), `mudar` (preencha `veredito_revisado` e `severidade_revisada`), "
-        "`contexto` (o rótulo depende de Contexto da curadoria; escreva o texto em `contexto_curado`) "
-        "ou `descartar` (o Recorte sai do contrato v2 e conta como perda);"),
+        (
+            "   - `decisao`: `manter` (o rótulo continua sustentado pelo Recorte reprojetado ou por uma "
+            "Ferramenta de leitura), `mudar` (preencha `veredito_revisado` e `severidade_revisada`), "
+            "`contexto` (o rótulo depende de Contexto da curadoria; escreva o texto em `contexto_curado`) "
+            "ou `descartar` (o Recorte sai do contrato v2 e conta como perda);"
+        ),
         "   - `nota`: o porquê, em uma frase.",
         "4. Motivos que pedem atenção diferente:",
-        ("   - `linha_citada_fora_do_registro`: a linha continua ao alcance de uma Ferramenta de "
-        "leitura. Em geral basta `manter`, e a Trajetória derivada fará a chamada (ADR 0009)."),
-        ("   - `linha_citada_fora_do_alcance`: a Evidência saiu do alcance do Guardião. Decida entre "
-        "`mudar`, `contexto` e `descartar`."),
-        ("   - `alvo_nao_literal`: o alvo do v2 precisa citar valores que estão no Recorte. É uma "
-        "correção do alvo, não do Veredito."),
-        ("   - `numero_da_justificativa_ausente`: a justificativa da v12 cita contagens da janela "
-        "antiga. Ela será reescrita no alvo do v2."),
-        ("   - `contexto_da_curadoria`: transcreva em `contexto_curado` a agenda, a linha de base ou "
-        "a mudança aprovada que sustentava o rótulo."),
-        ("5. Guarde a planilha preenchida ao lado da fila, com outro nome. Nenhum script aplica "
-        "decisões ainda: o contrato v2 só recebe um rótulo depois que a fila desse Recorte fechar."),
+        (
+            "   - `linha_citada_fora_do_registro`: a linha continua ao alcance de uma Ferramenta de "
+            "leitura. Em geral basta `manter`, e a Trajetória derivada fará a chamada (ADR 0009)."
+        ),
+        (
+            "   - `linha_citada_fora_do_alcance`: a Evidência saiu do alcance do Guardião. Decida entre "
+            "`mudar`, `contexto` e `descartar`."
+        ),
+        (
+            "   - `alvo_nao_literal`: o alvo do v2 precisa citar valores que estão no Recorte. É uma "
+            "correção do alvo, não do Veredito."
+        ),
+        (
+            "   - `numero_da_justificativa_ausente`: a justificativa da v12 cita contagens da janela "
+            "antiga. Ela será reescrita no alvo do v2."
+        ),
+        (
+            "   - `contexto_da_curadoria`: transcreva em `contexto_curado` a agenda, a linha de base ou "
+            "a mudança aprovada que sustentava o rótulo."
+        ),
+        (
+            "5. Guarde a planilha preenchida ao lado da fila, com outro nome. Nenhum script aplica "
+            "decisões ainda: o contrato v2 só recebe um rótulo depois que a fila desse Recorte fechar."
+        ),
         "",
         "## Limites",
         "",
-        ("- Os motivos são verificações mecânicas. \"Sem mudança detectada\" não aprova o Recorte: "
-        "a amostragem desse grupo também cabe ao responsável."),
-        ("- `numero_da_justificativa_ausente` procura cada número da justificativa como palavra no "
-        "Recorte. Um número pequeno pode aparecer por acaso."),
-        ("- A Âncora vem das linhas citadas. Quando o lote citou linhas de várias Fontes, a janela "
-        "usa só a Fonte da Âncora; as demais contam como fora do Registro."),
-        ("- Syslog sem ano recebe o ano 2000 para calcular durações. O texto do Recorte repete o "
-        "relógio do log e não mostra esse ano."),
+        (
+            '- Os motivos são verificações mecânicas. "Sem mudança detectada" não aprova o Recorte: '
+            "a amostragem desse grupo também cabe ao responsável."
+        ),
+        (
+            "- `numero_da_justificativa_ausente` procura cada número da justificativa como palavra no "
+            "Recorte. Um número pequeno pode aparecer por acaso."
+        ),
+        (
+            "- A Âncora vem das linhas citadas. Quando o lote citou linhas de várias Fontes, a janela "
+            "usa só a Fonte da Âncora; as demais contam como fora do Registro."
+        ),
+        (
+            "- Syslog sem ano recebe o ano 2000 para calcular durações. O texto do Recorte repete o "
+            "relógio do log e não mostra esse ano."
+        ),
         "",
     ]
     caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +476,10 @@ def main() -> int:
     args = argumentos()
     processados = args.raiz_dados / "data" / "processed"
     if not (processados / "soc-triage-v12").is_dir():
-        print("Não encontrei data/processed/soc-triage-v12 na raiz de dados indicada.", file=sys.stderr)
+        print(
+            "Não encontrei data/processed/soc-triage-v12 na raiz de dados indicada.",
+            file=sys.stderr,
+        )
         return 2
     pasta = processados / args.versao
     if pasta.exists():

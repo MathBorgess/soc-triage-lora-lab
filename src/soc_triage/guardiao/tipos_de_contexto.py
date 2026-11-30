@@ -56,60 +56,76 @@ TIPOS: tuple[TipoDeContexto, ...] = (
         "falhas_de_login",
         "falhas_de_login",
         "contagem de falhas, recusas ou usuários inválidos de uma origem ou conta",
-        _r(r"\bfalhas?\b|\brecusas?\b|rejeiç|recusou|usu[aá]rios? (?:inv[aá]lid|ilegal)|"
-           r"tentativas? com usu|erros? de limite|excesso de tentativas|Auth fail|POSSIBLE BREAK-IN"),
+        _r(
+            r"\bfalhas?\b|\brecusas?\b|rejeiç|recusou|usu[aá]rios? (?:inv[aá]lid|ilegal)|"
+            r"tentativas? com usu|erros? de limite|excesso de tentativas|Auth fail|POSSIBLE BREAK-IN"
+        ),
     ),
     TipoDeContexto(
         "sessoes",
         "sessoes",
         "aceites de login e sessões de uma conta, inclusive anteriores",
-        _r(r"\baceites?\b|aceitou|\bsess(?:ão|ões)\b|PAM (?:abriu|encerrou|registra abertura)|"
-           r"abertura PAM|logins? por chave"),
+        _r(
+            r"\baceites?\b|aceitou|\bsess(?:ão|ões)\b|PAM (?:abriu|encerrou|registra abertura)|"
+            r"abertura PAM|logins? por chave"
+        ),
     ),
     TipoDeContexto(
         "sudo",
         None,
         "comandos sudo e trocas de conta com su (fora do catálogo pela emenda do ADR 0009)",
-        _r(r"comandos? sudo|\btrocas? su\b|\bsu de\b|Programa=sudo|ações? sudo|via sudo|"
-           r"sudo (?:como|para|de)|elevação"),
+        _r(
+            r"comandos? sudo|\btrocas? su\b|\bsu de\b|Programa=sudo|ações? sudo|via sudo|"
+            r"sudo (?:como|para|de)|elevação"
+        ),
     ),
     TipoDeContexto(
         "requisicoes_do_cliente",
         "requisicoes_do_cliente",
         "requisições HTTP do mesmo cliente: contagem, status, rotas e user-agents",
-        _r(r"\d+ (?:requisiç|solicitaç|GETs?\b|transações distintas)|recursos?_distintos|"
-           r"Respostas HTTP do mesmo cliente|Rotas distintas|nenhuma requisição|"
-           r"caminhos(?: \.php)? distintos|respostas_por_recurso|status \d{3}×|rotas? com erro|"
-           r"user-agents \d+|referers distintos"),
+        _r(
+            r"\d+ (?:requisiç|solicitaç|GETs?\b|transações distintas)|recursos?_distintos|"
+            r"Respostas HTTP do mesmo cliente|Rotas distintas|nenhuma requisição|"
+            r"caminhos(?: \.php)? distintos|respostas_por_recurso|status \d{3}×|rotas? com erro|"
+            r"user-agents \d+|referers distintos"
+        ),
     ),
     TipoDeContexto(
         "bloqueios_do_cliente",
         "bloqueios_do_cliente",
         "respostas de bloqueio ou recusa HTTP (403, WAF, ModSecurity) ao cliente",
-        _r(r"\b403\b|bloque|anomaly score|\bregras? (?:\d{6}|na mesma)|negad[oa]s? pelo|"
-           r"recusa 403"),
+        _r(
+            r"\b403\b|bloque|anomaly score|\bregras? (?:\d{6}|na mesma)|negad[oa]s? pelo|"
+            r"recusa 403"
+        ),
     ),
     TipoDeContexto(
         "alertas_do_ip",
         "alertas_do_ip",
         "alertas do Suricata de um endereço: contagem e assinaturas",
-        _r(r"\d+ alertas?\b|\balertas? (?:de|para|do|da|em)\b|assinaturas?:|S\d+=\"|"
-           r"alerta de segurança|Regras \d{7}|com alerta|sem alertas"),
+        _r(
+            r"\d+ alertas?\b|\balertas? (?:de|para|do|da|em)\b|assinaturas?:|S\d+=\"|"
+            r"alerta de segurança|Regras \d{7}|com alerta|sem alertas"
+        ),
     ),
     TipoDeContexto(
         "fluxos_entre",
         "fluxos_entre",
         "fluxos e transações entre dois endereços: portas, pacotes, protocolos",
-        _r(r"\d+ (?:fluxos?|pacotes|portas|transações? (?:HTTP|DNS)?|consultas)|"
-           r"pacotes cliente|portas de destino|combinações de endereços|início dos fluxos|"
-           r"no mesmo par|servidores (?:externos )?distintos"),
+        _r(
+            r"\d+ (?:fluxos?|pacotes|portas|transações? (?:HTTP|DNS)?|consultas)|"
+            r"pacotes cliente|portas de destino|combinações de endereços|início dos fluxos|"
+            r"no mesmo par|servidores (?:externos )?distintos"
+        ),
     ),
     TipoDeContexto(
         "arvore_de_processos",
         "arvore_de_processos",
         "processo pai, filhos e ligação por GUID (sysmon)",
-        _r(r"processo pai|\bpai\b|pai=|filiação|\bfilhos? d|ligados por GUID|árvore de processos|"
-           r"cadeia de processos"),
+        _r(
+            r"processo pai|\bpai\b|pai=|filiação|\bfilhos? d|ligados por GUID|árvore de processos|"
+            r"cadeia de processos"
+        ),
     ),
     TipoDeContexto(
         "conexoes_do_processo",
@@ -127,16 +143,20 @@ TIPOS: tuple[TipoDeContexto, ...] = (
         "agenda_e_rotina",
         None,
         "agenda do cron, rotina programada e periodicidade",
-        _r(r"agenda|agendamento|agendador|crontab|rotinas? (?:programad|horári|diári)|"
-           r"tarefas? (?:horári|diári)|minuto \d+|minutos :\d\d|Intervalo entre invocações|"
-           r"Configuração registra rotinas"),
+        _r(
+            r"agenda|agendamento|agendador|crontab|rotinas? (?:programad|horári|diári)|"
+            r"tarefas? (?:horári|diári)|minuto \d+|minutos :\d\d|Intervalo entre invocações|"
+            r"Configuração registra rotinas"
+        ),
     ),
     TipoDeContexto(
         "linha_de_base",
         None,
         "histórico e comportamento normal: primeira vez, mesmo ritmo, dias anteriores",
-        _r(r"pela primeira vez|primeira vez|origem nova|mesmo ritmo|habitual|dias anteriores|"
-           r"nenhum evento desta origem|horas? anteriores|histórico"),
+        _r(
+            r"pela primeira vez|primeira vez|origem nova|mesmo ritmo|habitual|dias anteriores|"
+            r"nenhum evento desta origem|horas? anteriores|histórico"
+        ),
     ),
     TipoDeContexto(
         "mudanca_aprovada",
@@ -148,16 +168,20 @@ TIPOS: tuple[TipoDeContexto, ...] = (
         "fonte_e_relogio",
         None,
         "descrição da fonte, do host e do relógio (cabeçalho do Projetor)",
-        _r(r"sem ano|sem fuso|fuso|relógio|Carimbos?|Horário (?:local|do registro)|"
-           r"^(?:Apache access|Suricata (?:EVE|fast\.log)|Projeção de|auth\.log do host|"
-           r"syslog do host|secure do host|OpenSSH auth\.log|Telemetria de|Log de autenticação)"),
+        _r(
+            r"sem ano|sem fuso|fuso|relógio|Carimbos?|Horário (?:local|do registro)|"
+            r"^(?:Apache access|Suricata (?:EVE|fast\.log)|Projeção de|auth\.log do host|"
+            r"syslog do host|secure do host|OpenSSH auth\.log|Telemetria de|Log de autenticação)"
+        ),
     ),
     TipoDeContexto(
         "legenda_e_pseudonimos",
         None,
         "legenda de colunas e aviso de pseudônimos ou campos omitidos",
-        _r(r"^Linhas: |pseudônimos|Legenda:|omitid|^Âncora observada|^Faça a triagem|"
-           r"^Janela retrospectiva"),
+        _r(
+            r"^Linhas: |pseudônimos|Legenda:|omitid|^Âncora observada|^Faça a triagem|"
+            r"^Janela retrospectiva"
+        ),
     ),
 )
 
@@ -173,7 +197,9 @@ def segmentos_de_contexto(entrada: str) -> list[str]:
     return [
         linha
         for linha in entrada.split("\n")
-        if linha.strip() and not eh_linha_de_evento(linha) and not REGISTRO_COMPARTILHADO.match(linha)
+        if linha.strip()
+        and not eh_linha_de_evento(linha)
+        and not REGISTRO_COMPARTILHADO.match(linha)
     ]
 
 
