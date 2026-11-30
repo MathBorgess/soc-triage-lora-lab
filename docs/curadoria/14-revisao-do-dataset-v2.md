@@ -43,3 +43,5 @@ uv run python scripts/12_revisar_dataset_v2.py --processados "$PROCESSADOS" \
 ```
 
 O comando confere hashes das fontes e dos pacotes originais, valida os campos de decisão e recusa ID duplicado, grupo incompleto, hash divergente ou decisão inválida antes de publicar a saída. `aprovados.jsonl` reúne aprovações e correções humanas com o split, hash e rótulo decididos. `decisoes.jsonl` inclui também descartes. O manifesto registra os hashes dos dois arquivos e das fichas lidas e quantos Recortes seguem fora da seleção. O construtor de Trajetórias derivadas ainda precisa validar cada alvo do SFT.
+
+Para os 253 Recortes originalmente fora do contrato, consulte os critérios e contagens de cada tipo de prova. [Recuperação dos localizadores](14-recuperacao-de-localizadores.md)
