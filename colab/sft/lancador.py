@@ -180,6 +180,16 @@ def alocar(pasta, c):
 
 def executar(pasta, c):
     alocar(pasta, c)
+    # Se o Mac perder a conexão ou dormir, a VM também conhece o próprio prazo.
+    # A margem inclui a latência da consulta que instala o temporizador.
+    segundos = max(1, int(restante(c, 30)))
+    remoto(
+        c,
+        "import threading, os\nfrom google.colab import runtime\n"
+        "assert os.environ.get('TBE_RUNTIME_ADDR'), 'Gestão de runtime indisponível'\n"
+        f"_fim_sft = threading.Timer({segundos}, runtime.unassign)\n"
+        "_fim_sft.daemon = True\n_fim_sft.start()",
+    )
     cli(
         "upload",
         "-s",
