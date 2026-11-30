@@ -104,3 +104,72 @@ def test_treino_percorre_microbatches_completos_atraves_das_epocas():
     assert ordem == list(SFT["ordem_de_treino"](7, 16, 42))
     assert len(ordem) == 16
     assert set(ordem[:7]) == set(ordem[7:14]) == set(range(7))
+
+
+def test_decodificador_original_do_checkpoint_multimodal_com_pesos_vinculados(tmp_path):
+    torch = pytest.importorskip("torch")
+    from safetensors.torch import save_file
+    from transformers import Gemma4Config, Gemma4ForCausalLM, Gemma4TextConfig
+
+    torch.manual_seed(42)
+    config = Gemma4TextConfig(
+        vocab_size=32,
+        vocab_size_per_layer_input=32,
+        hidden_size=32,
+        intermediate_size=64,
+        hidden_size_per_layer_input=4,
+        num_hidden_layers=3,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        num_kv_shared_layers=1,
+        head_dim=8,
+        global_head_dim=8,
+        layer_types=["sliding_attention", "full_attention", "full_attention"],
+        attention_k_eq_v=False,
+    )
+    esperado = Gemma4ForCausalLM(config).to(torch.bfloat16).eval()
+    composto = Gemma4Config(text_config=config.to_dict())
+    composto.save_pretrained(tmp_path)
+    # Mesmo layout do safetensors oficial. O lm_head compartilha o embedding.
+    pesos = {
+        k.replace("model.", "model.language_model.", 1): v.contiguous().clone()
+        for k, v in esperado.state_dict().items()
+        if k != "lm_head.weight"
+    }
+    pesos["model.vision_tower.teste.weight"] = torch.zeros(1, dtype=torch.bfloat16)
+    save_file(pesos, tmp_path / "model.safetensors", metadata={"format": "pt"})
+    obtido, carga = SFT["carregar_texto_original"](tmp_path, None, "cpu")
+    assert not carga["missing_keys"] and not carga["mismatched_keys"]
+    assert type(obtido) is Gemma4ForCausalLM
+    assert obtido.lm_head.weight.data_ptr() == obtido.model.embed_tokens.weight.data_ptr()
+    assert set(esperado.state_dict()) == set(obtido.state_dict())
+    for nome, peso in esperado.state_dict().items():
+        assert torch.equal(peso, obtido.state_dict()[nome]), nome
+    from peft import LoraConfig, PeftModel, get_peft_model
+    from transformers import AutoModelForCausalLM
+
+    pissa = get_peft_model(
+        obtido,
+        LoraConfig(
+            task_type="CAUSAL_LM",
+            r=2,
+            lora_alpha=4,
+            target_modules=["model.layers.0.self_attn.q_proj"],
+            init_lora_weights="pissa",
+        ),
+    )
+    pissa.peft_config["default"].init_lora_weights = True
+    pissa.save_pretrained(tmp_path / "inicial", save_embedding_layers=False)
+    residual = pissa.unload()
+    residual.save_pretrained(tmp_path / "residuo", save_original_format=False)
+    recarregado, info = AutoModelForCausalLM.from_pretrained(
+        tmp_path / "residuo", dtype=torch.bfloat16, output_loading_info=True
+    )
+    assert not info["missing_keys"] and not info["mismatched_keys"]
+    for nome, peso in residual.state_dict().items():
+        assert torch.equal(peso, recarregado.state_dict()[nome]), nome
+    treinavel = PeftModel.from_pretrained(recarregado, tmp_path / "inicial", is_trainable=True)
+    camada = treinavel.get_base_model().model.layers[0].self_attn.q_proj
+    original = esperado.model.layers[0].self_attn.q_proj.weight.float()
+    reconstruida = camada.base_layer.weight.float() + camada.get_delta_weight("default").float()
+    torch.testing.assert_close(reconstruida, original, atol=0.001, rtol=0.01)

@@ -178,16 +178,33 @@ def fase(estado, saida, nome):
     print(nome, flush=True)
 
 
+def carregar_texto_original(origem, revisao, device):
+    """Carrega só os tensores do decodificador da revisão multimodal publicada."""
+    import torch
+    from transformers import AutoConfig, Gemma4ForCausalLM
+
+    config = AutoConfig.from_pretrained(origem, revision=revisao)
+    if config.model_type != "gemma4" or not config.text_config.tie_word_embeddings:
+        raise ValueError("O preset requer o checkpoint Gemma 4 multimodal com pesos vinculados.")
+    return Gemma4ForCausalLM.from_pretrained(
+        origem,
+        revision=revisao,
+        config=config.text_config,
+        dtype=torch.bfloat16,
+        device_map={"": device},
+        output_loading_info=True,
+        key_mapping={r"^model\.language_model\.": "model."},
+    )
+
+
 def preparar_base(preset, plano, inicial, residuo, relatorio):
     import torch
     from peft import LoraConfig, get_peft_model
-    from transformers import AutoModelForCausalLM, GenerationConfig
+    from transformers import GenerationConfig
 
     origem = plano["modelo"]
     revisao = plano["revisao"]
-    modelo, carga = AutoModelForCausalLM.from_pretrained(
-        origem, revision=revisao, dtype=torch.bfloat16, device_map={"": 0}, output_loading_info=True
-    )
+    modelo, carga = carregar_texto_original(origem, revisao, 0)
     relatorio["pesos_ausentes"] = sorted(carga.get("missing_keys", []))
     if (
         modelo.__class__.__name__ != "Gemma4ForCausalLM"
@@ -217,7 +234,9 @@ def preparar_base(preset, plano, inicial, residuo, relatorio):
     pissa.peft_config["default"].base_model_name_or_path = "residuo-pissa-bf16"
     pissa.save_pretrained(inicial, save_embedding_layers=False)
     base = pissa.unload()
-    base.save_pretrained(residuo, max_shard_size="4GB")
+    # O formato original é multimodal. O resíduo agora é um checkpoint autônomo de
+    # Gemma4ForCausalLM; reverta o mapeamento apenas ao ler o original, nunca ao salvá-lo.
+    base.save_pretrained(residuo, max_shard_size="4GB", save_original_format=False)
     base.generation_config.save_pretrained(residuo)
 
 
@@ -234,7 +253,9 @@ def carregar_residuo(residuo, inicial, plano):
             bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=torch.bfloat16,
         )
-    base = AutoModelForCausalLM.from_pretrained(residuo, **kwargs)
+    base, carga = AutoModelForCausalLM.from_pretrained(residuo, output_loading_info=True, **kwargs)
+    if carga["missing_keys"] or carga["mismatched_keys"]:
+        raise ValueError("O resíduo recarregado perdeu pesos do decodificador.")
     if plano["quantizacao"] == "nf4" and not getattr(base, "is_loaded_in_4bit", False):
         raise ValueError("O resíduo não carregou em NF4.")
     modelo = PeftModel.from_pretrained(base, inicial, is_trainable=True)
