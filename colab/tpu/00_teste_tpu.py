@@ -131,11 +131,23 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
     malha = jax.make_mesh(
         (1, len(dispositivos)), ("fsdp", "tp"), axis_types=(jax.sharding.AxisType.Auto,) * 2
     )
+    # Na V5E1 (16 GB), o E4B em BF16 ocupa 14 GB e não sobra espaço para quantizar na TPU.
+    # Por isso, por padrão, o modelo é carregado e quantizado na RAM da VM, e só depois vai à TPU.
+    na_cpu = not args.carregar_na_tpu
+    relatorio["quantizado_na_cpu"] = na_cpu
+    cpu = jax.devices("cpu")[0]
+    config_modelo = gemma4_model.ModelConfig.gemma4_e4b_it()
     inicio = time.monotonic()
-    with jax.set_mesh(malha):
-        base = params_safetensors.create_model_from_safe_tensors(
-            args.modelo_dir, gemma4_model.ModelConfig.gemma4_e4b_it(), malha
-        )
+    if na_cpu:
+        with jax.default_device(cpu):
+            base = params_safetensors.create_model_from_safe_tensors(
+                args.modelo_dir, config_modelo, None
+            )
+    else:
+        with jax.set_mesh(malha):
+            base = params_safetensors.create_model_from_safe_tensors(
+                args.modelo_dir, config_modelo, malha
+            )
     relatorio["segundos_para_carregar"] = round(time.monotonic() - inicio, 1)
     relatorio["memoria_apos_carregar"] = memoria_tpu()
 
@@ -143,10 +155,22 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
     provedor = qwix.LoraProvider(
         module_path=ALVOS_LORA, rank=args.rank, alpha=float(2 * args.rank), **extra
     )
-    modelo = qwix.apply_lora_to_model(base, provedor, **base.get_model_input())
-    with jax.set_mesh(malha):
+    inicio = time.monotonic()
+    if na_cpu:
+        with jax.default_device(cpu):
+            modelo = qwix.apply_lora_to_model(base, provedor, **base.get_model_input())
         estado = nnx.state(modelo)
-        nnx.update(modelo, jax.lax.with_sharding_constraint(estado, nnx.get_partition_spec(estado)))
+        relatorio["gib_do_estado_na_cpu"] = round(
+            sum(x.nbytes for x in jax.tree_util.tree_leaves(estado)) / 2**30, 2
+        )
+        nnx.update(modelo, jax.device_put(estado, dispositivos[0]))
+    else:
+        modelo = qwix.apply_lora_to_model(base, provedor, **base.get_model_input())
+        with jax.set_mesh(malha):
+            estado = nnx.state(modelo)
+            pspecs = nnx.get_partition_spec(estado)
+            nnx.update(modelo, jax.lax.with_sharding_constraint(estado, pspecs))
+    relatorio["segundos_para_adaptar"] = round(time.monotonic() - inicio, 1)
     lora = nnx.state(modelo, nnx.LoRAParam)
     relatorio["parametros_lora_milhoes"] = round(
         sum(x.size for x in jax.tree_util.tree_leaves(lora)) / 1e6, 2
@@ -223,6 +247,9 @@ def main() -> None:
     parser.add_argument("--max-len", type=int, default=1024)
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument(
+        "--carregar-na-tpu", action="store_true", help="carrega e quantiza direto na TPU"
+    )
     args = parser.parse_args()
 
     relatorio: dict = {"modo": args.modo, "versoes": versoes(), "rank": args.rank}
