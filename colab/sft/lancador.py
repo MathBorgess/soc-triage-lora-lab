@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,7 +18,14 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parents[1]
-LIMITE = {"smoke": 0.49, "run2": 6.0, "run0": 2.0, "run2-bf16": 2.0, "dapo-smoke": 1.5}
+LIMITE = {
+    "smoke": 0.49,
+    "run2": 6.0,
+    "run0": 2.0,
+    "run2-bf16": 2.0,
+    "dapo-smoke": 1.5,
+    "aquecimento-dapo": None,
+}
 AVALIACOES = {"run0", "run2-bf16"}
 ARQUIVOS_ORIGINAL = ("adapter_config.json", "adapter_model.safetensors")
 RESULTADOS = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
@@ -114,6 +122,9 @@ def preparar(sessao, argumentos):
     parser = argparse.ArgumentParser()
     parser.add_argument("modo", choices=LIMITE)
     parser.add_argument("--dados", type=Path)
+    parser.add_argument(
+        "--episodios", type=Path, help="Arquivo treino-aprovado.jsonl para DAPO após SFT."
+    )
     parser.add_argument("--runs", required=True, type=Path)
     parser.add_argument(
         "--preset", type=Path, default=REPO / "configs/mlx/run2_qlora_all_linear.yaml"
@@ -124,7 +135,17 @@ def preparar(sessao, argumentos):
     parser.add_argument("--config-colab", type=Path)
     parser.add_argument("--preservar-sessao", action="store_true")
     a = parser.parse_args(argumentos)
-    if a.modo == "dapo-smoke":
+    aquecimento = a.modo == "aquecimento-dapo"
+    if (
+        aquecimento
+        and a.preset.resolve() != (REPO / "configs/mlx/run2_qlora_all_linear.yaml").resolve()
+    ):
+        parser.error("O aquecimento usa o snapshot E4B fixado no preset original.")
+    if bool(a.episodios) != aquecimento:
+        parser.error("--episodios é obrigatório e exclusivo do aquecimento-dapo")
+    if aquecimento and (a.dados is None or not os.environ.get("TETO_UNIDADES")):
+        parser.error("O aquecimento exige --dados e TETO_UNIDADES explícito para as duas etapas.")
+    if a.modo == "dapo-smoke" or aquecimento:
         if not a.sessao_existente or a.checkpointing:
             parser.error("O smoke DAPO usa a sessão L4 existente e a receita do worker de RL")
     elif a.dados is None:
@@ -143,20 +164,60 @@ def preparar(sessao, argumentos):
     if a.config_colab and not a.config_colab.is_file():
         parser.error("O arquivo de configuração do alias é necessário")
     teto = float(os.environ.get("TETO_UNIDADES", LIMITE[a.modo]))
-    if not 0 < teto <= LIMITE[a.modo]:
+    if (
+        not math.isfinite(teto)
+        or teto <= 0
+        or (LIMITE[a.modo] is not None and teto > LIMITE[a.modo])
+    ):
         raise ValueError(f"TETO_UNIDADES deve estar entre zero (exclusivo) e {LIMITE[a.modo]}.")
     entradas = {
         "presets/" + a.preset.name: a.preset,
         "requirements-hf.txt": AQUI.parent / "requirements-hf.txt",
         **{nome: AQUI / nome for nome in ("na_vm.sh", "00_sft_peft.py", "avaliacao.py")},
     }
-    if a.modo == "dapo-smoke":
+    if a.modo == "dapo-smoke" or aquecimento:
         entradas["colab/00_teste_de_encaixe.py"] = AQUI.parent / "00_teste_de_encaixe.py"
         worker = AQUI.parent / "rl" / "00_smoke_dapo.py"
         entradas["colab/rl/00_smoke_dapo.py"] = worker
         for arquivo in worker.parent.glob("*.py"):
             entradas["colab/rl/" + arquivo.name] = arquivo
-        if a.dados is not None:
+        if aquecimento:
+            sys.path.insert(0, str(REPO / "src"))
+            from soc_triage.guardiao.treino_oficial import SHA_EPISODIOS, ler_treino
+
+            entradas.update(
+                {
+                    "dados/train.jsonl": a.dados / "train.jsonl",
+                    "dados/manifesto.json": a.dados / "manifesto.json",
+                    "dados/treino-aprovado.jsonl": a.episodios,
+                    "colab/sft/aquecimento_v2.py": AQUI / "aquecimento_v2.py",
+                }
+            )
+            if (
+                a.episodios.name != "treino-aprovado.jsonl"
+                or a.episodios.is_symlink()
+                or hash_arquivo(a.episodios) != SHA_EPISODIOS
+            ):
+                raise ValueError("Episódios diferentes da seleção privada aprovada.")
+            ler_treino(entradas["dados/train.jsonl"], entradas["dados/manifesto.json"])
+            for raiz in (REPO, a.runs.resolve(), *a.runs.resolve().parents):
+                if (raiz / ".git").exists() and a.runs.resolve().is_relative_to(raiz):
+                    ignorado = subprocess.run(
+                        [
+                            "git",
+                            "-C",
+                            str(raiz),
+                            "check-ignore",
+                            "-q",
+                            "--",
+                            str(a.runs.resolve() / "rodada"),
+                        ],
+                        check=False,
+                    )
+                    if ignorado.returncode:
+                        raise ValueError("A pasta de artefatos privados precisa ficar fora do Git.")
+                    break
+        elif a.dados is not None:
             entradas["dados/treino-aprovado.jsonl"] = a.dados / "treino-aprovado.jsonl"
     else:
         entradas["dados/valid.jsonl"] = a.dados / "valid.jsonl"
@@ -204,6 +265,7 @@ def preparar(sessao, argumentos):
             "existente": bool(a.sessao_existente),
             "remoto": "/content/" + sessao if a.sessao_existente else "/content/sft",
             "preservar": a.preservar_sessao,
+            "sha256_pacote": hash_arquivo(pasta / "entrada.tar.gz") if aquecimento else None,
             "config_colab": str(a.config_colab.resolve()) if a.config_colab else None,
         },
     )
@@ -421,14 +483,22 @@ def executar(pasta, c):
         )
         entrada = "/content/entrada.tar.gz"
     monitorar_orcamento(pasta, c)
+    if c["modo"] == "aquecimento-dapo" and sessoes(c).get(c["endpoint"]) != c["sessao"]:
+        raise ValueError("O endpoint da L4 mudou antes da transferência do treino.")
     cli(c, "upload", "-s", c["sessao"], str(pasta / "entrada.tar.gz"), entrada, prazo=prazo(c, 60))
     opcoes = " --checkpointing" if c["checkpointing"] else ""
     pasta_vm = c["remoto"]
     if c.get("existente"):
         # Repetir um disparo SSH incerto conserva o vencimento original.
         vencimento = int(time.time() + restante(c, 45))
+        conferir = ""
+        if c["modo"] == "aquecimento-dapo":
+            digest = c["sha256_pacote"]
+            if not re.fullmatch("[0-9a-f]{64}", digest):
+                raise ValueError("SHA inválido para o pacote privado.")
+            conferir = f"echo '{digest}  entrada.tar.gz' | sha256sum -c - && "
         comando = (
-            f"cd {pasta_vm} && tar -xzf entrada.tar.gz && "
+            f"cd {pasta_vm} && {conferir}tar -xzf entrada.tar.gz && "
             f"bash na_vm.sh --lancar {vencimento} {c['modo']}{opcoes}"
         )
     else:
@@ -442,6 +512,8 @@ def executar(pasta, c):
     def lancar():
         if c["modo"] == "run2-bf16" and sessoes(c).get(c["endpoint_origem_run2"]) != c["sessao"]:
             raise ValueError("O endpoint do Run 2 mudou antes do disparo.")
+        if c["modo"] == "aquecimento-dapo" and sessoes(c).get(c["endpoint"]) != c["sessao"]:
+            raise ValueError("O endpoint da L4 mudou antes do disparo.")
         remoto(c, comando)
 
     try:
@@ -471,6 +543,13 @@ def executar(pasta, c):
             if etapa and etapa[1] != anterior:
                 anterior = etapa[1]
                 print("Na L4:", anterior, flush=True)
+            if (
+                c["modo"] == "aquecimento-dapo"
+                and etapa
+                and etapa[1] == "dapo"
+                and not c.get("aquecimento_recolhido")
+            ):
+                recolher_aquecimento(pasta, c, obrigatorio=True)
             if not etapa and time.monotonic() - inicio > 20 and not repetido:
                 repetido = True
                 lancar()
@@ -534,7 +613,7 @@ def adaptadores_por_ssh(pasta, c, esperado):
 def recolher_avaliacao(pasta, c):
     nomes = (
         ("metricas.json", "config-efetiva.json", "episodios.jsonl")
-        if c["modo"] == "dapo-smoke"
+        if c["modo"] in {"dapo-smoke", "aquecimento-dapo"}
         else RESULTADOS
     )
     manifesto = "resultados.sha256"
@@ -564,6 +643,13 @@ def recolher_avaliacao(pasta, c):
 
 
 def recolher(pasta, c):
+    if c["modo"] == "aquecimento-dapo":
+        # O SFT pode ter concluído antes de uma falha do DAPO. Recolha sua política primeiro.
+        recolher_aquecimento(pasta, c, obrigatorio=c.get("retorno") == 0)
+        recolher_avaliacao(pasta, c)
+        for nome in ("etapa", "vm.log"):
+            baixar(pasta, c, nome, nome, 8)
+        return
     for nome in ("vm.log", "etapa"):
         baixar(pasta, c, nome, nome, 8)
     if c["modo"] in AVALIACOES or c["modo"] == "dapo-smoke":
@@ -574,7 +660,26 @@ def recolher(pasta, c):
     sucesso = c.get("retorno") == 0
     if sucesso and not all((pasta / n).is_file() for n in RESULTADOS):
         raise RuntimeError("Métricas, configuração ou predições ausentes.")
-    if not baixar(pasta, c, "adaptadores.sha256", "adaptadores.sha256"):
+    recolher_adaptador(pasta, c)
+
+
+def recolher_aquecimento(pasta, c, obrigatorio):
+    if c.get("aquecimento_recolhido"):
+        return
+    if sessoes(c).get(c["endpoint"]) != c["sessao"]:
+        raise ValueError("A identidade da sessão mudou antes da coleta.")
+    if baixar(pasta, c, "adaptadores.sha256", "adaptadores.sha256"):
+        recolher_adaptador(pasta, c, manifesto_baixado=True)
+        conferir_aquecimento(pasta)
+        c["aquecimento_recolhido"] = True
+        gravar(pasta, c)
+    elif obrigatorio:
+        raise RuntimeError("O SFT terminou sem o manifesto do adaptador.")
+
+
+def recolher_adaptador(pasta, c, manifesto_baixado=False):
+    sucesso = c.get("retorno") == 0
+    if not manifesto_baixado and not baixar(pasta, c, "adaptadores.sha256", "adaptadores.sha256"):
         if sucesso:
             raise RuntimeError("Manifesto do adaptador ausente.")
         return
@@ -609,6 +714,44 @@ def recolher(pasta, c):
         if digest.hexdigest() != esperado:
             raise ValueError("SHA-256 dos adaptadores divergiu no download.")
         arquivo.replace(pasta / arquivo.name)
+
+
+def conferir_aquecimento(pasta):
+    """Abra apenas os membros fixos da rodada, após conferir o tar e os hashes internos."""
+    nomes = (
+        "config-efetiva.json",
+        "metricas.json",
+        "adaptador/adapter_config.json",
+        "adaptador/adapter_model.safetensors",
+    )
+    with tempfile.TemporaryDirectory(dir=pasta, prefix=".aquecimento-") as tmp:
+        destino = Path(tmp) / "aquecimento"
+        (destino / "adaptador").mkdir(parents=True)
+        with tarfile.open(pasta / "adaptadores.tar.gz", "r|gz") as tar:
+            restantes = {"aquecimento/" + n for n in nomes}
+            for membro in tar:
+                if membro.name not in restantes or not membro.isfile() or membro.size > 100_000_000:
+                    raise ValueError("Membro inesperado no pacote do aquecimento.")
+                restantes.remove(membro.name)
+                with (Path(tmp) / membro.name).open("xb") as f:
+                    shutil.copyfileobj(tar.extractfile(membro), f)
+        if restantes:
+            raise ValueError("Pacote do aquecimento incompleto.")
+        metricas = json.loads((destino / "metricas.json").read_text())
+        config = json.loads((destino / "config-efetiva.json").read_text())
+        sys.path.insert(0, str(REPO / "src"))
+        from soc_triage.guardiao.treino_oficial import SHA_MANIFESTO, SHA_TREINO
+
+        if (
+            metricas["estado"] != "concluido"
+            or len(metricas["passos"]) != 7
+            or config["manifesto_sha256"] != SHA_MANIFESTO
+            or config["treino_sha256"] != SHA_TREINO
+            or hash_arquivo(destino / nomes[2]) != metricas["sha256_config_adaptador"]
+            or hash_arquivo(destino / nomes[3]) != metricas["sha256_adaptador"]
+        ):
+            raise ValueError("Rodada ou SHA-256 interno do aquecimento inválido.")
+        destino.rename(pasta / "aquecimento")
 
 
 def encerrar(pasta, c):
