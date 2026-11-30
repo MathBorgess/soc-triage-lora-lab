@@ -116,6 +116,7 @@ if [[ $modo == dapo-smoke || $modo == aquecimento-dapo ]]; then
   opcoes=(--saida saida --passos 3)
   if [[ -f dados/treino-aprovado.jsonl ]]; then opcoes+=(--treino-aprovado dados/treino-aprovado.jsonl); fi
   if [[ $modo == aquecimento-dapo ]]; then opcoes+=(--adaptador-sft saida/aquecimento); fi
+  if [[ -d aquecimento-recolhido ]]; then opcoes+=(--adaptador-sft aquecimento-recolhido); fi
   python -u colab/rl/00_smoke_dapo.py "${opcoes[@]}"
   (cd saida && sha256sum metricas.json config-efetiva.json episodios.jsonl) > resultados.sha256
   exit 0

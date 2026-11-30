@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 aqui=$(cd "$(dirname "$0")" && pwd)
 if [[ $# -lt 1 || ( "$1" != smoke && "$1" != run2 && "$1" != run0 && "$1" != run2-bf16 && "$1" != dapo-smoke && "$1" != aquecimento-dapo ) ]]; then
-  echo "Uso: $0 smoke|run2|run0|run2-bf16|dapo-smoke|aquecimento-dapo [--episodios JSONL] [--dados DIR] --runs DIR [--preset YAML] [--checkpointing] [--origem-run2 DIR] [--sessao-existente NOME --config-colab ARQUIVO [--preservar-sessao]]" >&2
+  echo "Uso: $0 smoke|run2|run0|run2-bf16|dapo-smoke|aquecimento-dapo [--episodios JSONL] [--dados DIR] --runs DIR [--preset YAML] [--checkpointing] [--origem-run2 DIR] [--origem-aquecimento DIR] [--sessao-existente NOME --config-colab ARQUIVO [--preservar-sessao]]" >&2
   exit 2
 fi
 modo=$1

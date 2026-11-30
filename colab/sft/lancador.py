@@ -29,6 +29,12 @@ LIMITE = {
 AVALIACOES = {"run0", "run2-bf16"}
 ARQUIVOS_ORIGINAL = ("adapter_config.json", "adapter_model.safetensors")
 RESULTADOS = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
+ARQUIVOS_AQUECIMENTO = (
+    "config-efetiva.json",
+    "metricas.json",
+    "adaptador/adapter_config.json",
+    "adaptador/adapter_model.safetensors",
+)
 RESERVA_STOP = 75
 INTERVALO_SALDO = 20
 CONSULTA_SALDO = 12
@@ -130,12 +136,16 @@ def preparar(sessao, argumentos):
         "--preset", type=Path, default=REPO / "configs/mlx/run2_qlora_all_linear.yaml"
     )
     parser.add_argument("--origem-run2", type=Path)
+    parser.add_argument("--origem-aquecimento", type=Path)
     parser.add_argument("--checkpointing", action="store_true")
     parser.add_argument("--sessao-existente")
     parser.add_argument("--config-colab", type=Path)
     parser.add_argument("--preservar-sessao", action="store_true")
     a = parser.parse_args(argumentos)
     aquecimento = a.modo == "aquecimento-dapo"
+    retomada = a.origem_aquecimento is not None
+    if retomada and (a.modo != "dapo-smoke" or a.dados is None):
+        parser.error("--origem-aquecimento exige dapo-smoke com --dados do treino aprovado.")
     if (
         aquecimento
         and a.preset.resolve() != (REPO / "configs/mlx/run2_qlora_all_linear.yaml").resolve()
@@ -219,6 +229,16 @@ def preparar(sessao, argumentos):
                     break
         elif a.dados is not None:
             entradas["dados/treino-aprovado.jsonl"] = a.dados / "treino-aprovado.jsonl"
+        if retomada:
+            sys.path.insert(0, str(REPO / "src"))
+            from soc_triage.guardiao.treino_oficial import SHA_EPISODIOS
+
+            if hash_arquivo(entradas["dados/treino-aprovado.jsonl"]) != SHA_EPISODIOS:
+                raise ValueError("Episódios diferentes da seleção privada aprovada.")
+            conferir_arquivos_aquecimento(a.origem_aquecimento)
+            entradas["colab/sft/aquecimento_v2.py"] = AQUI / "aquecimento_v2.py"
+            for nome in ARQUIVOS_AQUECIMENTO:
+                entradas["aquecimento-recolhido/" + nome] = a.origem_aquecimento / nome
     else:
         entradas["dados/valid.jsonl"] = a.dados / "valid.jsonl"
         if a.modo not in AVALIACOES:
@@ -265,7 +285,10 @@ def preparar(sessao, argumentos):
             "existente": bool(a.sessao_existente),
             "remoto": "/content/" + sessao if a.sessao_existente else "/content/sft",
             "preservar": a.preservar_sessao,
-            "sha256_pacote": hash_arquivo(pasta / "entrada.tar.gz") if aquecimento else None,
+            "retomada_aquecimento": retomada,
+            "sha256_pacote": hash_arquivo(pasta / "entrada.tar.gz")
+            if aquecimento or retomada
+            else None,
             "config_colab": str(a.config_colab.resolve()) if a.config_colab else None,
         },
     )
@@ -483,20 +506,46 @@ def executar(pasta, c):
         )
         entrada = "/content/entrada.tar.gz"
     monitorar_orcamento(pasta, c)
-    if c["modo"] == "aquecimento-dapo" and sessoes(c).get(c["endpoint"]) != c["sessao"]:
+    if c.get("sha256_pacote") and sessoes(c).get(c["endpoint"]) != c["sessao"]:
         raise ValueError("O endpoint da L4 mudou antes da transferência do treino.")
-    cli(c, "upload", "-s", c["sessao"], str(pasta / "entrada.tar.gz"), entrada, prazo=prazo(c, 60))
+    pacote = pasta / "entrada.tar.gz"
+    partes = []
+    if c.get("retomada_aquecimento"):
+        # Limita o tamanho de cada requisição base64 da API de conteúdo.
+        with (
+            tempfile.TemporaryDirectory(dir=pasta, prefix=".envio-") as temporario,
+            pacote.open("rb") as origem,
+        ):
+            while bloco := origem.read(10 * 1024 * 1024):
+                nome = f"entrada-parte-{len(partes):04d}"
+                local = Path(temporario) / nome
+                local.write_bytes(bloco)
+                monitorar_orcamento(pasta, c)
+                cli(
+                    c,
+                    "upload",
+                    "-s",
+                    c["sessao"],
+                    str(local),
+                    c["remoto"] + "/" + nome,
+                    prazo=prazo(c, 60),
+                )
+                partes.append(nome)
+    else:
+        cli(c, "upload", "-s", c["sessao"], str(pacote), entrada, prazo=prazo(c, 60))
     opcoes = " --checkpointing" if c["checkpointing"] else ""
     pasta_vm = c["remoto"]
     if c.get("existente"):
         # Repetir um disparo SSH incerto conserva o vencimento original.
         vencimento = int(time.time() + restante(c, 45))
         conferir = ""
-        if c["modo"] == "aquecimento-dapo":
+        if c.get("sha256_pacote"):
             digest = c["sha256_pacote"]
             if not re.fullmatch("[0-9a-f]{64}", digest):
                 raise ValueError("SHA inválido para o pacote privado.")
             conferir = f"echo '{digest}  entrada.tar.gz' | sha256sum -c - && "
+        if partes:
+            conferir = f"cat {' '.join(partes)} > entrada.tar.gz && " + conferir
         comando = (
             f"cd {pasta_vm} && {conferir}tar -xzf entrada.tar.gz && "
             f"bash na_vm.sh --lancar {vencimento} {c['modo']}{opcoes}"
@@ -512,7 +561,7 @@ def executar(pasta, c):
     def lancar():
         if c["modo"] == "run2-bf16" and sessoes(c).get(c["endpoint_origem_run2"]) != c["sessao"]:
             raise ValueError("O endpoint do Run 2 mudou antes do disparo.")
-        if c["modo"] == "aquecimento-dapo" and sessoes(c).get(c["endpoint"]) != c["sessao"]:
+        if c.get("sha256_pacote") and sessoes(c).get(c["endpoint"]) != c["sessao"]:
             raise ValueError("O endpoint da L4 mudou antes do disparo.")
         remoto(c, comando)
 
@@ -716,19 +765,34 @@ def recolher_adaptador(pasta, c, manifesto_baixado=False):
         arquivo.replace(pasta / arquivo.name)
 
 
+def conferir_arquivos_aquecimento(pasta):
+    pesos = [pasta / nome for nome in ARQUIVOS_AQUECIMENTO]
+    if pasta.is_symlink() or any(
+        not arquivo.is_file() or arquivo.is_symlink() for arquivo in pesos
+    ):
+        raise ValueError("Arquivos do aquecimento ausentes ou fora da pasta esperada.")
+    config, metricas = (json.loads(arquivo.read_text()) for arquivo in pesos[:2])
+    sys.path.insert(0, str(REPO / "src"))
+    from soc_triage.guardiao.treino_oficial import SHA_MANIFESTO, SHA_TREINO
+
+    if (
+        metricas["estado"] != "concluido"
+        or len(metricas["passos"]) != 7
+        or config["manifesto_sha256"] != SHA_MANIFESTO
+        or config["treino_sha256"] != SHA_TREINO
+        or hash_arquivo(pesos[2]) != metricas["sha256_config_adaptador"]
+        or hash_arquivo(pesos[3]) != metricas["sha256_adaptador"]
+    ):
+        raise ValueError("Rodada ou SHA-256 interno do aquecimento inválido.")
+
+
 def conferir_aquecimento(pasta):
     """Abra apenas os membros fixos da rodada, após conferir o tar e os hashes internos."""
-    nomes = (
-        "config-efetiva.json",
-        "metricas.json",
-        "adaptador/adapter_config.json",
-        "adaptador/adapter_model.safetensors",
-    )
     with tempfile.TemporaryDirectory(dir=pasta, prefix=".aquecimento-") as tmp:
         destino = Path(tmp) / "aquecimento"
         (destino / "adaptador").mkdir(parents=True)
         with tarfile.open(pasta / "adaptadores.tar.gz", "r|gz") as tar:
-            restantes = {"aquecimento/" + n for n in nomes}
+            restantes = {"aquecimento/" + n for n in ARQUIVOS_AQUECIMENTO}
             for membro in tar:
                 if membro.name not in restantes or not membro.isfile() or membro.size > 100_000_000:
                     raise ValueError("Membro inesperado no pacote do aquecimento.")
@@ -737,20 +801,7 @@ def conferir_aquecimento(pasta):
                     shutil.copyfileobj(tar.extractfile(membro), f)
         if restantes:
             raise ValueError("Pacote do aquecimento incompleto.")
-        metricas = json.loads((destino / "metricas.json").read_text())
-        config = json.loads((destino / "config-efetiva.json").read_text())
-        sys.path.insert(0, str(REPO / "src"))
-        from soc_triage.guardiao.treino_oficial import SHA_MANIFESTO, SHA_TREINO
-
-        if (
-            metricas["estado"] != "concluido"
-            or len(metricas["passos"]) != 7
-            or config["manifesto_sha256"] != SHA_MANIFESTO
-            or config["treino_sha256"] != SHA_TREINO
-            or hash_arquivo(destino / nomes[2]) != metricas["sha256_config_adaptador"]
-            or hash_arquivo(destino / nomes[3]) != metricas["sha256_adaptador"]
-        ):
-            raise ValueError("Rodada ou SHA-256 interno do aquecimento inválido.")
+        conferir_arquivos_aquecimento(destino)
         destino.rename(pasta / "aquecimento")
 
 

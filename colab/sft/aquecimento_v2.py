@@ -221,9 +221,10 @@ def preparar_modelo():
     return modelo, encaixe.versoes()
 
 
-def carregar_para_dapo(base, pasta, revisao_base):
+def carregar_para_dapo(base, pasta, revisao_base, alvos):
     """Retoma os fatores publicados pelo aquecimento após conferir a identidade da base e do treino."""
-    from peft import PeftModel
+    from peft import LoraConfig, PeftModel
+    from peft.tuners.tuners_utils import check_target_module_exists
 
     if (
         revisao_base != REVISAO
@@ -250,14 +251,17 @@ def carregar_para_dapo(base, pasta, revisao_base):
         or metricas["sha256_config_adaptador"] != hashlib.sha256(cfg.read_bytes()).hexdigest()
     ):
         raise ValueError("A rodada está incompleta ou os arquivos PEFT divergiram.")
-    peft = json.loads(cfg.read_text())
+    peft = LoraConfig.from_pretrained(adaptador, local_files_only=True)
+    encontrados = {
+        nome for nome, _ in base.named_modules() if check_target_module_exists(peft, nome)
+    }
     if (
-        peft["base_model_name_or_path"],
-        peft["revision"],
-        peft["r"],
-        peft["lora_alpha"],
-        len(peft["target_modules"]),
-    ) != (MODELO, REVISAO, 16, 32, 258):
+        peft.base_model_name_or_path,
+        peft.revision,
+        peft.r,
+        peft.lora_alpha,
+        encontrados,
+    ) != (MODELO, REVISAO, 16, 32, set(alvos)):
         raise ValueError("Configuração PEFT incompatível com o aquecimento.")
     modelo = PeftModel.from_pretrained(
         base, adaptador, is_trainable=True, autocast_adapter_dtype=False, local_files_only=True

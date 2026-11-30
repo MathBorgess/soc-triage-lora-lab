@@ -177,7 +177,56 @@ def test_dapo_rejeita_peso_adulterado_antes_de_aplicar_peft(tmp_path):
     )
     base = SimpleNamespace(config=SimpleNamespace(name_or_path=sft.MODELO), is_loaded_in_4bit=True)
     with pytest.raises(ValueError, match="divergiram"):
-        sft.carregar_para_dapo(base, tmp_path, sft.REVISAO)
+        sft.carregar_para_dapo(base, tmp_path, sft.REVISAO, [])
+
+
+def test_dapo_aceita_os_sufixos_peft_que_representam_os_alvos(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    torch = pytest.importorskip("torch")
+    peft = pytest.importorskip("peft")
+    from transformers import PretrainedConfig
+
+    base = torch.nn.Module()
+    base.bloco = torch.nn.ModuleDict({"q_proj": torch.nn.Linear(16, 16)})
+    base.config = PretrainedConfig(name_or_path=sft.MODELO)
+    base.name_or_path = sft.MODELO
+    original = copy.deepcopy(base)
+    modelo = peft.get_peft_model(
+        base, peft.LoraConfig(r=16, lora_alpha=32, target_modules=["q_proj"], revision=sft.REVISAO)
+    )
+    pasta = tmp_path / "adaptador"
+    modelo.save_pretrained(pasta)
+    (tmp_path / "config-efetiva.json").write_text(
+        json.dumps(
+            {
+                "modelo": sft.MODELO,
+                "revisao": sft.REVISAO,
+                "treino_sha256": sft.SHA_TREINO,
+                "manifesto_sha256": sft.SHA_MANIFESTO,
+            }
+        )
+    )
+    digest = hashlib.sha256((pasta / "adapter_model.safetensors").read_bytes()).hexdigest()
+    (tmp_path / "metricas.json").write_text(
+        json.dumps(
+            {
+                "estado": "concluido",
+                "passos": [{}] * 7,
+                "sha256_adaptador": digest,
+                "sha256_config_adaptador": hashlib.sha256(
+                    (pasta / "adapter_config.json").read_bytes()
+                ).hexdigest(),
+            }
+        )
+    )
+    original.is_loaded_in_4bit = True
+    monkeypatch.setattr(sft, "PARAMETROS_LORA", 512)
+    with pytest.raises(ValueError, match="PEFT incompatível"):
+        sft.carregar_para_dapo(original, tmp_path, sft.REVISAO, ["outro.q_proj"])
+    _, obtido = sft.carregar_para_dapo(original, tmp_path, sft.REVISAO, ["bloco.q_proj"])
+    assert obtido == digest
 
 
 def test_geometria_de_todas_as_projecoes_e4b_em_meta():

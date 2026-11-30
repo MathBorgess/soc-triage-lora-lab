@@ -219,7 +219,7 @@ def executar(args, config, metricas):
     if args.adaptador_sft:
         from sft.aquecimento_v2 import carregar_para_dapo
 
-        modelo, digest = carregar_para_dapo(modelo, args.adaptador_sft, rev)
+        modelo, digest = carregar_para_dapo(modelo, args.adaptador_sft, rev, alvos)
         peft = None
         config.update(
             arm="SFT v2 seguido de RL", inicializacao="QLoRA SFT v2", sha256_adaptador_sft=digest

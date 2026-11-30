@@ -75,3 +75,15 @@ bash colab/sft/01_rodar_sft.sh aquecimento-dapo \
 O comando encerra a L4 ao terminar ou ao interromper a rodada. Se houver autorização para manter a sessão disponível entre experimentos, acrescente `--preservar-sessao`. O custo da VM continua enquanto ela estiver alocada. O saldo observado pelo CLI agrega as sessões da conta e pode atualizar em degraus. O controlador combina a queda observada com a tarifa temporal e reserva tempo para coleta e encerramento.
 
 O adaptador é recolhido assim que o smoke começa. A pasta local da rodada recebe `aquecimento/` com as métricas e os fatores, o arquivo de transporte `adaptadores.tar.gz` com seu SHA-256 e os resultados de DAPO na raiz. Se a segunda etapa falhar, o lançador tenta recuperar o adaptador já fechado e as métricas parciais antes de aplicar a opção de encerramento da sessão.
+
+Para retomar apenas o DAPO depois de recolher um SFT concluído, passe a pasta
+`aquecimento/` em `--origem-aquecimento` e a pasta dos episódios aprovados em
+`--dados`. Defina `TETO_UNIDADES` com o orçamento que sobrou da primeira tentativa.
+O lançador envia o pacote em partes e confere seu SHA-256 antes de abrir na L4.
+O worker resolve os nomes compactados pelo PEFT e exige o conjunto exato de projeções.
+
+```sh
+bash colab/sft/01_rodar_sft.sh dapo-smoke \
+  --dados "$EPISODIOS" --origem-aquecimento "$RESULTADO_SFT" \
+  --runs "$RESULTADOS" --sessao-existente "$SESSAO_L4" --config-colab "$CONFIG_COLAB"
+```
