@@ -19,7 +19,7 @@ AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parents[1]
 LIMITE = {"smoke": 0.49, "run2": 6.0}
 RESERVA_STOP = 75
-INTERVALO_SALDO = 24
+INTERVALO_SALDO = 20
 CONSULTA_SALDO = 12
 # Margem de planejamento: no smoke a conta debitou mais 0,19 unidade entre a
 # saída do worker e a conferência do arquivo. O saldo tem resolução de 0,01.
