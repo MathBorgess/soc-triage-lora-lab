@@ -57,3 +57,16 @@ frequência. No teste de 30/11, a V5E1 alocou em 3 de 10 tentativas, e a V6E1 em
 - O AGENTS.md só muda a matriz de ablação depois que o teste passar.
 - Se a V5E1 voltar a faltar, a plataforma oficial não muda no meio de uma comparação. As rodadas
   esperam a máquina.
+
+## Emenda de 30/11/2026: o teste falhou na V5E1, e o E4B continua na GPU
+
+O teste de pré-quantização rodou na V5E1 entre 01:56 e 02:21 UTC (`colab/tpu/README.md`).
+
+- **O que funcionou.** Carregar e quantizar na CPU coloca o E4B em QLoRA na TPU com 8,7 GiB.
+- **O que falhou.** O passo de treino, com remat por camada, cálculo em BF16, lote 1 e 1.024
+  tokens, pede 21,8 GB de temporários. O chip tem 15,75 GiB.
+- **Consequência.** Pela regra desta decisão, o SFT e o RL do E4B continuam na GPU (ADR 0005),
+  e a matriz de ablação continua como está no AGENTS.md.
+- **O que fica.** Os scripts de `colab/tpu/` ficam como ponto de partida, caso a V6E1 volte a
+  alocar ou caso se decida fazer a loss em blocos.
+- **Custo.** O teste inteiro custou 1,67 unidade.

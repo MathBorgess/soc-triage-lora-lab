@@ -41,3 +41,24 @@ MODOS=qlora TETO_UNIDADES=5 colab/tpu/01_rodar_teste_tpu.sh V5E1 runs/<execucao>
 - O 26B-A4B tem 51,6 GB em BF16 e não cabe em nenhuma TPU de um chip do Colab.
 
 **Custo.** 0,52 unidade nas três VMs alocadas. Os registros estão em `runs/2026-11-29-teste-tpu/`.
+
+## Pré-quantização e remat (30/11/2026, 01:56 a 02:21 UTC)
+
+Na V5E1, carregar e quantizar o modelo na CPU da VM resolve a memória do carregamento. O treino
+continua sem caber.
+
+| Rodada | Mudança | Resultado |
+| --- | --- | --- |
+| `malha-t1` | carga numa malha de CPU e quantização NF4 na RAM (102 s) | o modelo quantizado ocupa **8,81 GiB** na TPU; o passo de treino pede 43,4 GB de temporários |
+| `remat-t1` | remat do Tunix ligado na construção | o LoRA não é aplicado (0 parâmetros): o remat roda em `jax.checkpoint`, e os parâmetros que o Qwix cria ali se perdem |
+| `decoder-t1` | LoRA aplicado sem remat; remat por camada do decoder ligado depois; cálculo em BF16; lote 1 | LoRA com 33,9 M de parâmetros e modelo com 8,69 GiB; o passo de treino pede **21,8 GB** de temporários, contra 15,75 GiB do chip |
+
+**O que isso mostra.**
+- O E4B em QLoRA cabe na V5E1 para inferência, mas não para treinar com 1.024 tokens.
+- O Guardião vai precisar de sequências maiores, por causa das chamadas de ferramenta.
+- A V6E1, com 32 GB, comportaria cerca de 8,7 + 21,8 GB, com pouca folga, mas não alocou em
+  nenhuma tentativa.
+- Para caber na V5E1, seria preciso engenharia que este teste não fez, como calcular a loss em
+  blocos para não materializar os 262 mil logits do vocabulário.
+
+**Custo total do teste em TPU.** 1,67 unidade, de 590,31 para 588,64.

@@ -89,9 +89,9 @@ processados.
 - Todo o treino roda no Google Colab AI Pro, com TRL, PEFT e vLLM: a matriz de ablação e o SFT
   e o RL do Guardião. O SFT e o RL do Guardião usam QLoRA, com a base em NF4. O RL do E4B usa o
   DAPO, e o do 26B-A4B usa o SAPO ([ADR 0005](docs/adr/0005-rl-com-custo-multiplicativo.md) e
-  [ADR 0013](docs/adr/0013-sft-em-qlora-e-referencia-de-fronteira.md)). Se o teste do
-  [ADR 0015](docs/adr/0015-tpu-v5e-com-tunix-para-o-e4b.md) passar, o E4B treina na TPU v5e-1
-  com o Tunix. Os números oficiais
+  [ADR 0013](docs/adr/0013-sft-em-qlora-e-referencia-de-fronteira.md)). O teste do
+  [ADR 0015](docs/adr/0015-tpu-v5e-com-tunix-para-o-e4b.md) mostrou que o treino do E4B não cabe
+  na TPU v5e-1 do Colab; o E4B segue na GPU. Os números oficiais
   saem todos da mesma GPU com computação em BF16: a L4, ou a A100 40 GB quando a L4 estiver
   indisponível ou o modelo não couber. O 26B-A4B só é testado se uma A100 for alocada, com
   os especialistas em BF16. A T4 serve só para
