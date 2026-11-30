@@ -59,3 +59,9 @@ Em 29/11/2026, nas rodadas 11 e 12, o responsável pelo estudo decidiu usar o Ge
   de encaixe vai medir.
 - **Governança.** No trilho do Coletor, o log sai da máquina monitorada, mas não da organização.
   A métrica de governança desse trilho conta o que sai da organização.
+
+## Emenda de 30/11/2026: MoE só na A100
+
+O 26B-A4B só é testado se uma A100 for alocada. A G4 sai do plano. Nenhuma TPU de um chip do Colab
+comporta o modelo, que tem 51,6 GB em BF16 ([ADR 0015](0015-tpu-v5e-com-tunix-para-o-e4b.md)).
+As tentativas continuam só quando o responsável pedir, e o RL do MoE continua com SAPO.

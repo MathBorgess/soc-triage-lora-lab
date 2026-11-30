@@ -62,3 +62,13 @@ contrato antes do primeiro SFT.
   - O Tier 2 recebe os malicious, as severidades alta e crítica e toda Hipótese de
     vulnerabilidade, com o Handoff.
   - A Carga no analista passa a ser medida por tier.
+
+## Emenda de 30/11/2026: leituras do código do contrato v2
+
+O responsável aceitou as leituras que o PR #12 fez dos pontos ambíguos:
+- cada passo da Cadeia de evidências tem até 200 caracteres;
+- a lista de CWE fica como parâmetro aberto;
+- um Relato que bate em qualquer critério do Tier 2 vai ao Tier 2, inclusive um `suspicious` de
+  severidade `info`;
+- o "mínimo de chamadas" da Chamada desnecessária é contado dentro de cada grupo de 8 respostas;
+- o commit que aplica o `ruff format` nos arquivos que estavam fora do padrão fica.

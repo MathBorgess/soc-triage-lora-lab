@@ -133,15 +133,18 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
     )
     # Na V5E1 (16 GB), o E4B em BF16 ocupa 14 GB e não sobra espaço para quantizar na TPU.
     # Por isso, por padrão, o modelo é carregado e quantizado na RAM da VM, e só depois vai à TPU.
+    # O carregador do Tunix posiciona os pesos pela malha que recebe, e jax.default_device não
+    # basta: a carga na CPU exige uma malha feita do dispositivo de CPU.
     na_cpu = not args.carregar_na_tpu
     relatorio["quantizado_na_cpu"] = na_cpu
     cpu = jax.devices("cpu")[0]
+    malha_cpu = jax.sharding.Mesh(np.array([cpu]).reshape(1, 1), ("fsdp", "tp"))
     config_modelo = gemma4_model.ModelConfig.gemma4_e4b_it()
     inicio = time.monotonic()
     if na_cpu:
-        with jax.default_device(cpu):
+        with jax.default_device(cpu), jax.set_mesh(malha_cpu):
             base = params_safetensors.create_model_from_safe_tensors(
-                args.modelo_dir, config_modelo, None
+                args.modelo_dir, config_modelo, malha_cpu
             )
     else:
         with jax.set_mesh(malha):
@@ -157,13 +160,16 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
     )
     inicio = time.monotonic()
     if na_cpu:
-        with jax.default_device(cpu):
-            modelo = qwix.apply_lora_to_model(base, provedor, **base.get_model_input())
+        with jax.default_device(cpu), jax.set_mesh(malha_cpu):
+            entrada_falsa = jax.device_put(base.get_model_input(), cpu)
+            modelo = qwix.apply_lora_to_model(base, provedor, **entrada_falsa)
         estado = nnx.state(modelo)
         relatorio["gib_do_estado_na_cpu"] = round(
             sum(x.nbytes for x in jax.tree_util.tree_leaves(estado)) / 2**30, 2
         )
-        nnx.update(modelo, jax.device_put(estado, dispositivos[0]))
+        relatorio["memoria_antes_de_mover"] = memoria_tpu()
+        alvo = jax.sharding.NamedSharding(malha, jax.sharding.PartitionSpec())
+        nnx.update(modelo, jax.device_put(estado, alvo))
     else:
         modelo = qwix.apply_lora_to_model(base, provedor, **base.get_model_input())
         with jax.set_mesh(malha):
