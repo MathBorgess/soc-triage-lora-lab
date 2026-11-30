@@ -16,6 +16,7 @@ objetivo é medir memória, tempo e estabilidade, não aprender. Ver ``colab/tpu
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import platform
@@ -101,11 +102,13 @@ def montar_exemplos(caminho: str, tokenizer, max_len: int, limite: int) -> tuple
 
 def executar(args: argparse.Namespace, relatorio: dict) -> None:
     import jax
+    import jax.numpy as jnp
     import numpy as np
     import optax
     import qwix
     from flax import nnx
     from transformers import AutoTokenizer
+    from tunix.models.gemma4 import config as gemma4_config
     from tunix.models.gemma4 import model as gemma4_model
     from tunix.models.gemma4 import params_safetensors
     from tunix.sft import peft_trainer
@@ -139,7 +142,15 @@ def executar(args: argparse.Namespace, relatorio: dict) -> None:
     relatorio["quantizado_na_cpu"] = na_cpu
     cpu = jax.devices("cpu")[0]
     malha_cpu = jax.sharding.Mesh(np.array([cpu]).reshape(1, 1), ("fsdp", "tp"))
-    config_modelo = gemma4_model.ModelConfig.gemma4_e4b_it()
+    # O Tunix vem com remat desligado e cálculo em float32. Sem remat, o passo de treino pediu
+    # 43 GB de temporários na V5E1; o remat por bloco e o cálculo em BF16 cabem no chip.
+    config_modelo = dataclasses.replace(
+        gemma4_model.ModelConfig.gemma4_e4b_it(),
+        remat_config=getattr(gemma4_config.RematConfig, args.remat.upper()),
+        dtype=jnp.bfloat16 if args.calculo == "bf16" else jnp.float32,
+        use_flash_attention=args.flash,
+    )
+    relatorio["config"] = {"remat": args.remat, "calculo": args.calculo, "flash": args.flash}
     inicio = time.monotonic()
     if na_cpu:
         with jax.default_device(cpu), jax.set_mesh(malha_cpu):
@@ -249,13 +260,16 @@ def main() -> None:
     parser.add_argument("--dados", required=True, help="JSONL da v12 com o campo messages")
     parser.add_argument("--saida", required=True)
     parser.add_argument("--passos", type=int, default=20)
-    parser.add_argument("--lote", type=int, default=2)
+    parser.add_argument("--lote", type=int, default=1)
     parser.add_argument("--max-len", type=int, default=1024)
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument(
         "--carregar-na-tpu", action="store_true", help="carrega e quantiza direto na TPU"
     )
+    parser.add_argument("--remat", choices=("none", "block", "decoder"), default="block")
+    parser.add_argument("--calculo", choices=("bf16", "f32"), default="bf16")
+    parser.add_argument("--flash", action="store_true", help="atenção em blocos (splash)")
     args = parser.parse_args()
 
     relatorio: dict = {"modo": args.modo, "versoes": versoes(), "rank": args.rank}
