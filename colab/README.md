@@ -99,3 +99,18 @@ MODOS=4bit-hf REQUISITOS=requirements-hf.txt MODELO=26b-a4b MIN_GPU_MIB=75000 TE
 - a G4, a A100 com RAM alta e a A100 padrão responderam `503 Service Unavailable`;
 - nenhuma VM foi alocada, e nenhuma unidade foi gasta;
 - o caminho do MoE no script ainda não rodou numa GPU.
+
+## Ablação do contrato v1
+
+O lançador recebe a pasta dos splits aprovados da v12. Confira o comprimento com `scripts/02_inspect_tokens.py`, o tokenizer da revisão do preset e `enable_thinking=false`. A execução também confere o prefixo e a máscara nos IDs de tokens de cada exemplo antes de carregar os pesos. O envio à VM contém apenas os splits de treino e validação.
+
+```bash
+colab/sft/01_rodar_sft.sh smoke --dados "$SPLITS_V12" --runs runs
+colab/sft/01_rodar_sft.sh run2 --dados "$SPLITS_V12" --runs runs
+```
+
+Rode o segundo comando depois que o primeiro concluir duas atualizações, reduzir a loss nos mesmos oito exemplos e produzir as métricas. O teto padrão do smoke é 0,49 unidade, e o do Run 2 é 6. `TETO_UNIDADES` aceita um valor menor. A trava impede dois lançamentos locais simultâneos. Após alocar a L4 por CLI, o responsável pode encerrar a sessão que abriu no navegador.
+
+Cada execução gera uma pasta própria em `runs/`. O arquivo privado `controle.json` registra o pedido de alocação, as leituras de consumo da conta e a confirmação da parada. Sessões simultâneas também afetam o saldo da conta. O tempo da sessão e a tarifa permitem estimar sua parcela. Os adaptadores inicial, treinado sobre o resíduo e convertido para a base original chegam em um arquivo `.tar.gz` verificado por SHA-256. As predições, os logs e os saldos ficam fora do Git.
+
+O treinador usa os alvos e a revisão de `configs/mlx/`. A inicialização PiSSA usa SVD completa em BF16. O Run 2 quantiza o resíduo em NF4 com quantização dupla e treina o adaptador por 125 atualizações com acumulação de 16 lotes. A inspeção e as métricas são gravadas em `config-efetiva.json`, `predicoes-valid.jsonl` e `metricas.json`.

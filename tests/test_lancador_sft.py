@@ -1,0 +1,201 @@
+"""Exercita o lançador local com um executável Colab simulado no PATH."""
+
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parents[1]
+LANCADOR = RAIZ / "colab/sft/01_rodar_sft.sh"
+
+# Executável independente para que inclusive os subprocessos do lançador usem a mesma VM simulada.
+CLI = r"""
+import hashlib
+import json
+import os
+import sys
+import tarfile
+from pathlib import Path
+
+pasta = Path(os.environ["PASTA_COLAB_SIMULADA"])
+estado = pasta / "sessao"
+tentativas = pasta / "tentativas"
+args = sys.argv[1:]
+verbo = args[0]
+evento = {"verbo": verbo, "args": args[1:]}
+if verbo == "upload":
+    arquivo = next((Path(s) for s in args[1:] if Path(s).is_file()), None)
+    if arquivo:
+        evento["nome"] = arquivo.name
+        if tarfile.is_tarfile(arquivo):
+            with tarfile.open(arquivo) as pacote:
+                evento["conteudo"] = pacote.getnames()
+                evento["sentinela"] = any(
+                    b"CONTEUDO-PRIVADO-DO-HOLDOUT" in pacote.extractfile(m).read()
+                    for m in pacote if m.isfile()
+                )
+        elif arquivo.is_file():
+            evento["sentinela"] = b"CONTEUDO-PRIVADO-DO-HOLDOUT" in arquivo.read_bytes()
+    evento["diretorios"] = [s for s in args[1:] if Path(s).is_dir()]
+with (pasta/"chamadas.jsonl").open("a") as f:
+    f.write(json.dumps(evento) + "\n")
+if verbo == "usage":
+    taxa = os.environ["TAXA_SIMULADA"] if estado.exists() else "0.00"
+    print(f"Current balance: 60.00 compute units\nUsage rate: {taxa}/hr\nActive assignments: {int(estado.exists())}")
+elif verbo == "sessions":
+    print(f"[{estado.read_text()}] endpoint-simulado | Hardware: L4" if estado.exists() else "[colab] No active sessions found on server.")
+elif verbo == "new":
+    n = int(tentativas.read_text()) if tentativas.is_file() else 0
+    tentativas.write_text(str(n + 1))
+    if n < int(os.environ["FALHAS_503"]):
+        print("503 Service Unavailable", file=sys.stderr)
+        sys.exit(1)
+    sessao = args[args.index("-s") + 1]
+    estado.write_text(sessao)
+    print("Created session " + sessao)
+elif verbo == "stop":
+    if estado.exists() and estado.read_text() in args:
+        estado.unlink()
+        print("[colab] Session terminated.")
+    else:
+        sys.exit(19)
+elif verbo in {"upload", "status"}:
+    pass
+elif verbo == "exec":
+    comando = sys.stdin.read()
+    if "SFT_RC" in comando:
+        print("SFT_RC="+os.environ["RETORNO_REMOTO"])
+    else:
+        print("INICIADO")
+elif verbo == "download":
+    nome = Path(args[-2]).name
+    dados = b"adaptador-simulado"
+    conteudos = {"metricas.json": b"{}", "config-efetiva.json": b"{}",
+                 "predicoes-valid.jsonl": b"{}\n", "vm.log": b"simulado", "etapa": b"fim",
+                 "partes.txt": b"adaptador-parte-0000\n",
+                 "adaptadores.sha256": hashlib.sha256(dados).hexdigest().encode() + b"  adaptadores.tar.gz\n",
+                 "adaptador-parte-0000": dados}
+    if nome not in conteudos or os.environ["RETORNO_REMOTO"] != "0":
+        sys.exit(8)
+    Path(args[-1]).write_bytes(conteudos[nome])
+else:
+    raise SystemExit("comando simulado desconhecido: "+verbo)
+"""
+
+
+@pytest.fixture
+def cli(tmp_path):
+    binarios = tmp_path / "bin"
+    binarios.mkdir()
+    # O retry de capacidade usa a pausa real em produção. Neste subprocesso,
+    # aceleramos somente time.sleep do lançador; nenhum limite de custo é removido.
+    (tmp_path / "sitecustomize.py").write_text(
+        "import sys, time\nif sys.argv[0].endswith('lancador.py'):\n    time.sleep = lambda segundos: None\n"
+    )
+    falso = binarios / "colab"
+    falso.write_text(f"#!{sys.executable}\n" + textwrap.dedent(CLI))
+    falso.chmod(0o755)
+    dados = tmp_path / "splits"
+    dados.mkdir()
+    for nome in ("train", "valid"):
+        (dados / f"{nome}.jsonl").write_text('{"messages":[]}\n')
+    (dados / "test.jsonl").write_text("CONTEUDO-PRIVADO-DO-HOLDOUT")
+    runs = tmp_path / "runs"
+    runs.mkdir()
+
+    def chamar(modo="smoke", teto="0.49", falhas=0, taxa="2.33", retorno=1):
+        env = {
+            **os.environ,
+            "TMPDIR": str(tmp_path),
+            "PYTHONPATH": str(tmp_path),
+            "PATH": str(binarios) + os.pathsep + os.environ["PATH"],
+            "PASTA_COLAB_SIMULADA": str(tmp_path),
+            "TETO_UNIDADES": teto,
+            "FALHAS_503": str(falhas),
+            "TAXA_SIMULADA": taxa,
+            "RETORNO_REMOTO": str(retorno),
+        }
+        res = subprocess.run(
+            ["bash", str(LANCADOR), modo, "--dados", str(dados), "--runs", str(runs)],
+            check=False,
+            cwd=RAIZ,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        registro = tmp_path / "chamadas.jsonl"
+        chamadas = (
+            list(map(json.loads, registro.read_text().splitlines())) if registro.exists() else []
+        )
+        return res, chamadas
+
+    return chamar
+
+
+def test_teto_maior_que_o_protocolo_nao_aloca(cli):
+    res, chamadas = cli(modo="run2", teto="6.01")
+    assert res.returncode != 0
+    assert not any(c["verbo"] == "new" for c in chamadas)
+
+
+def test_sem_tempo_restante_encerra_a_propria_vm_antes_do_envio(cli):
+    res, chamadas = cli(taxa="10000.00")
+    verbos = [c["verbo"] for c in chamadas]
+    assert res.returncode != 0
+    assert verbos.count("new") == 1 and verbos.count("stop") == 1, res.stdout + res.stderr
+    abertura = next(c["args"] for c in chamadas if c["verbo"] == "new")
+    encerramento = next(c["args"] for c in chamadas if c["verbo"] == "stop")
+    assert abertura[abertura.index("-s") + 1] == encerramento[encerramento.index("-s") + 1]
+    assert "upload" not in verbos
+    assert "usage" in verbos[verbos.index("stop") + 1 :]
+
+
+def test_503_repetido_envia_so_material_autorizado_e_encerra_na_falha(cli):
+    res, chamadas = cli(falhas=1)
+    verbos = [c["verbo"] for c in chamadas]
+    assert res.returncode != 0
+    assert verbos.count("new") == 2 and verbos.count("stop") == 1, res.stdout + res.stderr
+    uploads = [c for c in chamadas if c["verbo"] == "upload"]
+    assert uploads
+    nomes = set()
+    for evento in uploads:
+        assert not evento["diretorios"] and not evento.get("sentinela")
+        if "nome" in evento:
+            nomes.add(evento["nome"])
+        nomes.update(Path(n).name for n in evento.get("conteudo", []))
+    assert {"train.jsonl", "valid.jsonl"} <= nomes
+    assert "test.jsonl" not in nomes
+
+
+def test_resultados_e_partes_chegam_antes_da_parada(cli, tmp_path):
+    res, chamadas = cli(retorno=0)
+    assert res.returncode == 0, res.stdout + res.stderr
+    [pasta] = (tmp_path / "runs").glob("*sft-smoke*")
+    assert (pasta / "adaptadores.tar.gz").read_bytes() == b"adaptador-simulado"
+    assert (pasta / "metricas.json").is_file()
+    verbos = [c["verbo"] for c in chamadas]
+    assert "download" in verbos[: verbos.index("stop")]
+    assert not (tmp_path / "sessao").exists()
+
+
+def test_respostas_503_nao_param_uma_sessao_que_nao_foi_alocada(cli):
+    res, chamadas = cli(falhas=3)
+    verbos = [c["verbo"] for c in chamadas]
+    assert res.returncode != 0 and verbos.count("new") == 3
+    assert "upload" not in verbos and "stop" not in verbos
+
+
+def test_segundo_disparo_com_trava_em_uso_nao_aloca(cli, tmp_path):
+    pasta = tmp_path / f"soc-triage-sft-{os.getuid()}"
+    pasta.mkdir()
+    with (pasta / "l4.lock").open("w") as trava:
+        fcntl.flock(trava, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        res, chamadas = cli()
+    assert res.returncode != 0
+    assert not chamadas

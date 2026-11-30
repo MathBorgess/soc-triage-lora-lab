@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Aloca a L4 pelo CLI e recolhe a execução ao sair, inclusive após interrupção.
+set -euo pipefail
+umask 077
+aqui=$(cd "$(dirname "$0")" && pwd)
+if [[ $# -lt 1 || ( "$1" != smoke && "$1" != run2 ) ]]; then
+  echo "Uso: $0 smoke|run2 --dados DIR --runs DIR [--preset YAML] [--checkpointing]" >&2
+  exit 2
+fi
+modo=$1
+# flock é herdado pela descrição de arquivo aberta no shell até o fim do trap.
+lockdir="${TMPDIR:-/tmp}/soc-triage-sft-$(id -u)"
+mkdir -p "$lockdir"
+exec 9>"$lockdir/l4.lock"
+python3 -c 'import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit("Já há um lançador de ablação ativo.")'
+# O identificador aleatório identifica esta VM entre as sessões da conta.
+sessao="sft-${modo}-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
+saida=$(python3 "$aqui/lancador.py" preparar "$sessao" "$@")
+echo "Resultados locais: $saida"
+encerrar() {
+  codigo=$?
+  trap - EXIT
+  trap '' INT TERM HUP
+  python3 "$aqui/lancador.py" encerrar "$saida" || exit 1
+  exit "$codigo"
+}
+trap encerrar EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+python3 "$aqui/lancador.py" executar "$saida"
