@@ -32,6 +32,7 @@ if args[:1] == ["--config"]:
     args = args[2:]
 verbo = args[0]
 evento = {"verbo": verbo, "args": args[1:], "config": config}
+dados = b"adaptador-simulado\x00\xff"
 if verbo == "upload":
     arquivo = next((Path(s) for s in args[1:] if Path(s).is_file()), None)
     if arquivo:
@@ -72,7 +73,10 @@ elif verbo in {"upload", "status"}:
     pass
 elif verbo in {"exec", "ssh"}:
     comando = sys.stdin.read() if verbo=="exec" else args[-1]
-    if "SFT_RC" in comando:
+    if verbo == "ssh" and comando.startswith("cat ") and comando.endswith("/adaptadores.tar.gz"):
+        print("diagnóstico do canal SSH", file=sys.stderr)
+        sys.stdout.buffer.write(dados[:3] if os.environ.get("TRUNCAR_SSH") else dados)
+    elif "SFT_RC" in comando:
         print("SFT_RC="+os.environ["RETORNO_REMOTO"])
     else:
         print("INICIADO")
@@ -80,12 +84,11 @@ elif verbo == "download":
     nome = Path(args[-2]).name
     if os.environ.get("TROCAR_ALIAS_DOWNLOAD"):
         estado.write_text("outro-alias")
-    dados = b"adaptador-simulado"
     conteudos = {"metricas.json": b"{}", "config-efetiva.json": b"{}",
                  "predicoes-valid.jsonl": b"{}\n", "vm.log": b"simulado", "etapa": b"fim",
-                 "partes.txt": b"adaptador-parte-0000\n",
+                 "partes.txt": "".join(f"adaptador-parte-{i:04d}\n" for i in range(int(os.environ.get("NUM_PARTES", 1)))).encode(),
                  "adaptadores.sha256": hashlib.sha256(dados).hexdigest().encode() + b"  adaptadores.tar.gz\n",
-                 "adaptador-parte-0000": dados}
+                 "adaptador-parte-0000": dados[:2] if os.environ.get("TRUNCAR_PARTE") else dados}
     if nome not in conteudos or os.environ["RETORNO_REMOTO"] != "0":
         sys.exit(8)
     Path(args[-1]).write_bytes(conteudos[nome])
@@ -183,7 +186,7 @@ def test_resultados_e_partes_chegam_antes_da_parada(cli, tmp_path):
     res, chamadas = cli(retorno=0)
     assert res.returncode == 0, res.stdout + res.stderr
     [pasta] = (tmp_path / "runs").glob("*sft-smoke*")
-    assert (pasta / "adaptadores.tar.gz").read_bytes() == b"adaptador-simulado"
+    assert (pasta / "adaptadores.tar.gz").read_bytes() == b"adaptador-simulado\x00\xff"
     assert (pasta / "metricas.json").is_file()
     verbos = [c["verbo"] for c in chamadas]
     assert "download" in verbos[: verbos.index("stop")]
@@ -272,6 +275,77 @@ def test_nao_para_alias_redefinido_durante_o_download(cli, tmp_path, monkeypatch
     )
     assert res.returncode != 0 and "alias mudou" in res.stderr
     assert not any(c["verbo"] == "stop" for c in chamadas)
+
+
+@pytest.mark.parametrize("truncar,parte_ruim", [(False, False), (True, False), (True, True)])
+def test_recolhe_binario_por_ssh_e_recupera_stream_truncado(
+    cli, tmp_path, monkeypatch, truncar, parte_ruim
+):
+    config = tmp_path / "alias.json"
+    config.write_text("{}")
+    (tmp_path / "sessao").write_text("alias-local")
+    if truncar:
+        monkeypatch.setenv("TRUNCAR_SSH", "1")
+    if parte_ruim:
+        monkeypatch.setenv("TRUNCAR_PARTE", "1")
+    res, chamadas = cli(
+        retorno=0,
+        opcoes=[
+            "--sessao-existente",
+            "alias-local",
+            "--config-colab",
+            str(config),
+            "--preservar-sessao",
+        ],
+    )
+    assert (res.returncode == 0) != parte_ruim, res.stderr
+    [pasta] = (tmp_path / "runs").glob("*sft-smoke*")
+    assert (pasta / "ssh-download.log").read_text().strip() == "diagnóstico do canal SSH"
+    destino = pasta / "adaptadores.tar.gz"
+    if parte_ruim:
+        assert "SHA-256" in res.stderr and not destino.exists()
+    else:
+        assert destino.read_bytes() == b"adaptador-simulado\x00\xff"
+    assert not list(pasta.glob(".ssh-*"))
+    assert not list(pasta.glob(".partes-*"))
+    [stream] = [
+        i
+        for i, c in enumerate(chamadas)
+        if c["verbo"] == "ssh"
+        and c["args"][-1].startswith("cat ")
+        and c["args"][-1].endswith("/adaptadores.tar.gz")
+    ]
+    origens = [Path(c["args"][-2]).name for c in chamadas[:stream] if c["verbo"] == "download"]
+    assert "adaptadores.sha256" in origens
+    fallback = [
+        Path(c["args"][-2]).name for c in chamadas[stream + 1 :] if c["verbo"] == "download"
+    ]
+    assert fallback == (["partes.txt", "adaptador-parte-0000"] if truncar else [])
+
+
+def test_stream_truncado_sem_prazo_para_42_partes(cli, tmp_path, monkeypatch):
+    config = tmp_path / "alias.json"
+    config.write_text("{}")
+    (tmp_path / "sessao").write_text("alias-local")
+    monkeypatch.setenv("TRUNCAR_SSH", "1")
+    monkeypatch.setenv("NUM_PARTES", "42")
+    res, chamadas = cli(
+        teto="0.065",
+        retorno=0,
+        opcoes=[
+            "--sessao-existente",
+            "alias-local",
+            "--config-colab",
+            str(config),
+            "--preservar-sessao",
+        ],
+    )
+    assert res.returncode != 0 and "Reserva insuficiente" in res.stderr
+    assert not any(
+        c["verbo"] == "download" and "adaptador-parte-" in c["args"][-2] for c in chamadas
+    )
+    [pasta] = (tmp_path / "runs").glob("*sft-smoke*")
+    assert not (pasta / "adaptadores.tar.gz").exists()
 
 
 # O worker substitui somente o Python da GPU. setsid, timeout, sinais, /proc e a limpeza são reais.

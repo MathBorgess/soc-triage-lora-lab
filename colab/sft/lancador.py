@@ -6,9 +6,11 @@ import json
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +19,12 @@ AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parents[1]
 LIMITE = {"smoke": 0.49, "run2": 6.0}
 RESERVA_STOP = 75
+INTERVALO_SALDO = 24
+CONSULTA_SALDO = 12
+# Margem de planejamento: no smoke a conta debitou mais 0,19 unidade entre a
+# saída do worker e a conferência do arquivo. O saldo tem resolução de 0,01.
+MARGEM_DEBITO_L4 = 0.20
+RESERVA_TRANSFERENCIA = 45
 
 
 def gravar(pasta, dados):
@@ -92,10 +100,14 @@ def preparar(sessao, argumentos):
     print(pasta)
 
 
-def cli(c, *args, prazo=20, entrada=None, verificar=True):
+def comando_cli(c, *args):
     config = ["--config", c["config_colab"]] if c.get("config_colab") else []
+    return ["colab", *config, *args]
+
+
+def cli(c, *args, prazo=20, entrada=None, verificar=True):
     r = subprocess.run(
-        ["colab", *config, *args],
+        comando_cli(c, *args),
         text=True,
         input=entrada,
         capture_output=True,
@@ -108,8 +120,8 @@ def cli(c, *args, prazo=20, entrada=None, verificar=True):
     return r
 
 
-def usage(c):
-    saida = cli(c, "usage", prazo=12).stdout
+def usage(c, limite=CONSULTA_SALDO):
+    saida = cli(c, "usage", prazo=limite).stdout
 
     def numero(rotulo):
         achado = re.search(rf"^{rotulo}: ([0-9.]+)", saida, re.MULTILINE)
@@ -125,6 +137,59 @@ def usage(c):
         "taxa": numero("Usage rate"),
         "ativas": numero("Active assignments"),
     }
+
+
+def atualizar_orcamento(c, leitura, instante):
+    """A conta pode incluir outras sessões e receber créditos durante o trabalho."""
+    anterior = c.get("monitor_saldo", {})
+    referencia = anterior.get("saldo_anterior", c["antes"]["saldo"])
+    queda = max(0.0, round(referencia - leitura["saldo"], 2))
+    quedas = round(anterior.get("quedas_observadas", 0) + queda, 2)
+    maior = max(anterior.get("maior_queda", 0), queda)
+    taxa = max(c["taxa"], leitura["taxa"])
+    disponivel = min(leitura["saldo"], c["teto"] - quedas)
+    # Não estenda o prazo original se o saldo aumentar ou a tarifa diminuir.
+    # Este prazo máximo continua valendo para a transferência e o stop.
+    c["fim"] = min(c["fim"], instante + max(0, disponivel) * 3600 / taxa)
+    # O tamanho do salto só é uma margem. Não o some ao consumo temporal nem
+    # à queda efetivamente observada. Com zero lançamentos observados, o prazo
+    # temporal ainda protege o início de uma rodada curta.
+    margem = max(MARGEM_DEBITO_L4, maior) if quedas else 0.0
+    reserva_s = RESERVA_STOP + RESERVA_TRANSFERENCIA + INTERVALO_SALDO + CONSULTA_SALDO
+    c["monitor_saldo"] = {
+        "saldo_anterior": leitura["saldo"],
+        "variacao_liquida": round(c["antes"]["saldo"] - leitura["saldo"], 2),
+        "quedas_observadas": quedas,
+        "maior_queda": maior,
+        "margem_debito": margem,
+        "taxa_conta": leitura["taxa"],
+        "instante": instante,
+        "leituras": anterior.get("leituras", 0) + 1,
+    }
+    return disponivel <= 0 or (quedas > 0 and disponivel <= margem + reserva_s * taxa / 3600)
+
+
+def monitorar_orcamento(pasta, c):
+    agora = time.monotonic()
+    if agora < c.get("proxima_consulta_saldo", -1):
+        return
+    c["proxima_consulta_saldo"] = agora + INTERVALO_SALDO
+    limite = prazo(c, CONSULTA_SALDO)
+    try:
+        leitura = usage(c, limite)
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+        c["falhas_consulta_saldo"] = c.get("falhas_consulta_saldo", 0) + 1
+        gravar(pasta, c)
+        if c["falhas_consulta_saldo"] >= 2:
+            raise TimeoutError(
+                "Saldo da conta indisponível em duas consultas. Encerrando a rodada."
+            ) from None
+        return
+    c["falhas_consulta_saldo"] = 0
+    interromper = atualizar_orcamento(c, leitura, agora)
+    gravar(pasta, c)
+    if interromper:
+        raise TimeoutError("A queda observada do saldo atingiu a reserva para recolher e encerrar.")
 
 
 def restante(c, reserva=RESERVA_STOP):
@@ -243,6 +308,7 @@ def executar(pasta, c):
             "_fim_sft.daemon = True\n_fim_sft.start()",
         )
         entrada = "/content/entrada.tar.gz"
+    monitorar_orcamento(pasta, c)
     cli(c, "upload", "-s", c["sessao"], str(pasta / "entrada.tar.gz"), entrada, prazo=prazo(c, 60))
     opcoes = " --checkpointing" if c["checkpointing"] else ""
     pasta_vm = c["remoto"]
@@ -259,6 +325,7 @@ def executar(pasta, c):
             f"(cd {pasta_vm} && setsid nohup bash na_vm.sh {c['modo']}{opcoes} "
             f">>{pasta_vm}/vm.log 2>&1 </dev/null &)"
         )
+    monitorar_orcamento(pasta, c)
     try:
         remoto(c, comando)
     except (TimeoutError, subprocess.TimeoutExpired, RuntimeError):
@@ -268,6 +335,7 @@ def executar(pasta, c):
     falhas = 0
     anterior = None
     while restante(c) > 20:
+        monitorar_orcamento(pasta, c)
         try:
             resp = remoto(
                 c,
@@ -315,6 +383,36 @@ def baixar(pasta, c, origem, nome, maximo=25):
     return False
 
 
+def adaptadores_por_ssh(pasta, c, esperado):
+    limite = prazo(c, 180, RESERVA_STOP - 12)
+    nome = "adaptadores.tar.gz"
+    comando = comando_cli(c, "ssh", "-s", c["sessao"], "--", f"cat {c['remoto']}/{nome}")
+    with tempfile.TemporaryDirectory(dir=pasta, prefix=".ssh-") as diretorio:
+        parcial = Path(diretorio) / nome
+        with (
+            parcial.open("w+b") as tmp,
+            (pasta / "ssh-download.log").open("ab") as log,
+            subprocess.Popen(
+                comando, stdin=subprocess.DEVNULL, stdout=tmp, stderr=log, start_new_session=True
+            ) as processo,
+        ):
+            try:
+                if processo.wait(timeout=limite):
+                    return False
+            except subprocess.TimeoutExpired:
+                # O CLI pode ter um ssh e um proxy filhos, todos exclusivos desta transferência.
+                try:
+                    os.killpg(processo.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                return False
+            tmp.seek(0)
+            if hashlib.file_digest(tmp, "sha256").hexdigest() != esperado:
+                return False
+        parcial.replace(pasta / nome)
+    return True
+
+
 def recolher(pasta, c):
     obrigatorios = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
     # Sempre tente o diagnóstico primeiro se o treino foi interrompido.
@@ -329,30 +427,41 @@ def recolher(pasta, c):
     sucesso = c.get("retorno") == 0
     if sucesso and not all((pasta / n).is_file() for n in obrigatorios):
         raise RuntimeError("Métricas, configuração ou predições ausentes.")
-    if not baixar(pasta, c, "partes.txt", "partes.txt") or not baixar(
-        pasta, c, "adaptadores.sha256", "adaptadores.sha256"
-    ):
+    if not baixar(pasta, c, "adaptadores.sha256", "adaptadores.sha256"):
         if sucesso:
             raise RuntimeError("Manifesto do adaptador ausente.")
         return
+    manifesto = (pasta / "adaptadores.sha256").read_text().strip()
+    hash_remoto = re.fullmatch(r"([a-f0-9]{64})\s+adaptadores\.tar\.gz", manifesto)
+    if not hash_remoto:
+        raise ValueError("Manifesto SHA-256 dos adaptadores inválido.")
+    esperado = hash_remoto[1]
+    if c.get("existente") and adaptadores_por_ssh(pasta, c, esperado):
+        return
+    if not baixar(pasta, c, "partes.txt", "partes.txt"):
+        raise RuntimeError("Manifesto de partes do adaptador ausente.")
     partes = (pasta / "partes.txt").read_text().splitlines()
     if not partes or partes != [f"adaptador-parte-{i:04d}" for i in range(len(partes))]:
         raise ValueError("Sequência inválida no manifesto de partes.")
-    esperado = (pasta / "adaptadores.sha256").read_text().split()[0]
-    arquivo = pasta / "adaptadores.tar.gz.parcial"
+    if c.get("existente") and restante(c, RESERVA_STOP - 12) < len(partes):
+        # Cada comando precisa de pelo menos um segundo de orçamento.
+        raise TimeoutError("Reserva insuficiente para recuperar os adaptadores em partes.")
     digest = hashlib.sha256()
-    with arquivo.open("xb") as reunido:
-        for parte in partes:
-            if not baixar(pasta, c, parte, parte, 30):
-                raise RuntimeError("Parte ausente do adaptador.")
-            caminho = pasta / parte
-            dados = caminho.read_bytes()
-            digest.update(dados)
-            reunido.write(dados)
-            caminho.unlink()
-    if digest.hexdigest() != esperado:
-        raise ValueError("SHA-256 dos adaptadores divergiu no download.")
-    arquivo.rename(pasta / "adaptadores.tar.gz")
+    with tempfile.TemporaryDirectory(dir=pasta, prefix=".partes-") as diretorio:
+        temporario = Path(diretorio)
+        arquivo = temporario / "adaptadores.tar.gz"
+        with arquivo.open("xb") as reunido:
+            for parte in partes:
+                if not baixar(temporario, c, parte, parte, 30):
+                    raise RuntimeError("Parte ausente do adaptador.")
+                caminho = temporario / parte
+                dados = caminho.read_bytes()
+                digest.update(dados)
+                reunido.write(dados)
+                caminho.unlink()
+        if digest.hexdigest() != esperado:
+            raise ValueError("SHA-256 dos adaptadores divergiu no download.")
+        arquivo.replace(pasta / arquivo.name)
 
 
 def encerrar(pasta, c):

@@ -124,4 +124,6 @@ Com sessão existente, o CLI envia os arquivos para uma pasta exclusiva da rodad
 
 Cada execução gera uma pasta própria em `runs/`. O arquivo privado `controle.json` registra o pedido de alocação, as leituras de consumo da conta e a confirmação da parada. Sessões simultâneas também afetam o saldo da conta. O tempo da sessão e a tarifa permitem estimar sua parcela. Os adaptadores inicial, treinado sobre o resíduo e convertido para a base original chegam em um arquivo `.tar.gz` verificado por SHA-256. As predições, os logs e os saldos ficam fora do Git.
 
+Na sessão existente, a transferência do adaptador usa um único comando SSH. Se o comando falhar ou o hash divergir, o lançador tenta recompor o arquivo pelas partes da API enquanto houver orçamento. O arquivo final aparece no disco depois da verificação. O diagnóstico do canal fica em `ssh-download.log` na pasta privada da rodada.
+
 O treinador usa os alvos e a revisão de `configs/mlx/`. A inicialização PiSSA usa SVD completa em BF16. O Run 2 quantiza o resíduo em NF4 com quantização dupla e treina o adaptador por 125 atualizações com acumulação de 16 lotes. A inspeção e as métricas são gravadas em `config-efetiva.json`, `predicoes-valid.jsonl` e `metricas.json`.
