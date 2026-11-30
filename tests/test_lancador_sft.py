@@ -1,6 +1,7 @@
 """Exercita o lançador local com um executável Colab simulado no PATH."""
 
 import fcntl
+import hashlib
 import json
 import os
 import subprocess
@@ -89,6 +90,12 @@ elif verbo == "download":
                  "partes.txt": "".join(f"adaptador-parte-{i:04d}\n" for i in range(int(os.environ.get("NUM_PARTES", 1)))).encode(),
                  "adaptadores.sha256": hashlib.sha256(dados).hexdigest().encode() + b"  adaptadores.tar.gz\n",
                  "adaptador-parte-0000": dados[:2] if os.environ.get("TRUNCAR_PARTE") else dados}
+    saidas = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
+    conteudos["resultados.sha256"] = "".join(
+        f"{hashlib.sha256(conteudos[n]).hexdigest()}  {n}\n" for n in saidas
+    ).encode()
+    if os.environ.get("PREDICOES_CORROMPIDAS"):
+        conteudos["predicoes-valid.jsonl"] += b"corrompido"
     if nome not in conteudos or os.environ["RETORNO_REMOTO"] != "0":
         sys.exit(8)
     Path(args[-1]).write_bytes(conteudos[nome])
@@ -180,6 +187,63 @@ def test_503_repetido_envia_so_material_autorizado_e_encerra_na_falha(cli):
         nomes.update(Path(n).name for n in evento.get("conteudo", []))
     assert {"train.jsonl", "valid.jsonl"} <= nomes
     assert "test.jsonl" not in nomes
+
+
+def opcoes_run0(tmp_path):
+    config = tmp_path / "alias.json"
+    config.write_text("{}")
+    (tmp_path / "sessao").write_text("alias-local")
+    return ["--sessao-existente", "alias-local", "--config-colab", str(config)]
+
+
+@pytest.mark.parametrize("preservar", [True, False])
+def test_run0_envia_apenas_validacao_confere_hashes_e_encerra(cli, tmp_path, preservar):
+    opcoes = opcoes_run0(tmp_path)
+    if preservar:
+        opcoes.append("--preservar-sessao")
+    # A ausência do treino também confirma que o pacote nunca tentou lê-lo.
+    (tmp_path / "splits/train.jsonl").unlink()
+    res, chamadas = cli(modo="run0", teto="2", retorno=0, opcoes=opcoes)
+    assert res.returncode == 0, res.stderr
+    [upload] = [c for c in chamadas if c["verbo"] == "upload"]
+    assert [nome for nome in upload["conteudo"] if nome.startswith("dados/")] == [
+        "dados/valid.jsonl"
+    ]
+    assert not upload["sentinela"]
+    [pasta] = (tmp_path / "runs").glob("*sft-run0*")
+    nomes = {"metricas.json", "config-efetiva.json", "predicoes-valid.jsonl", "resultados.sha256"}
+    assert all((pasta / n).is_file() for n in nomes)
+    assert {Path(c["args"][-2]).name for c in chamadas if c["verbo"] == "download"} == (
+        nomes | {"vm.log", "etapa"}
+    )
+    assert not list(pasta.glob("adaptador*"))
+    controle = json.loads((pasta / "controle.json").read_text())
+    assert controle["teto"] == 2 and controle["processos_encerrados"]
+    assert controle.get("stop_confirmado", False) != preservar
+    assert controle.get("sessao_preservada", False) == preservar
+    assert not any(c["verbo"] == "new" for c in chamadas)
+
+
+def test_run0_hash_divergente_falha_e_limpa(cli, tmp_path, monkeypatch):
+    opcoes = opcoes_run0(tmp_path)
+    monkeypatch.setenv("PREDICOES_CORROMPIDAS", "1")
+    res, chamadas = cli(modo="run0", teto="2", retorno=0, opcoes=opcoes)
+    assert res.returncode != 0 and "SHA-256" in res.stderr
+    [pasta] = (tmp_path / "runs").glob("*sft-run0*")
+    assert not (pasta / "predicoes-valid.jsonl").exists()
+    assert not list(pasta.glob(".resultados-*"))
+    assert any(c["verbo"] == "stop" for c in chamadas)
+
+
+@pytest.mark.parametrize(
+    "teto,existente,opcoes",
+    [("2.01", True, []), ("2", False, []), ("2", True, ["--checkpointing"])],
+)
+def test_run0_recusa_gasto_ou_opcoes_fora_da_autorizacao(cli, tmp_path, teto, existente, opcoes):
+    args = opcoes_run0(tmp_path) if existente else []
+    res, chamadas = cli(modo="run0", teto=teto, opcoes=[*args, *opcoes])
+    assert res.returncode != 0
+    assert chamadas == []
 
 
 def test_resultados_e_partes_chegam_antes_da_parada(cli, tmp_path):
@@ -348,6 +412,71 @@ def test_stream_truncado_sem_prazo_para_42_partes(cli, tmp_path, monkeypatch):
     assert not (pasta / "adaptadores.tar.gz").exists()
 
 
+@pytest.mark.parametrize("saida", ["completa", "incompleta", "adaptadores", "treino"])
+def test_worker_run0_grava_manifesto_apenas_na_avaliacao_completa(tmp_path, saida):
+    (tmp_path / "na_vm.sh").write_bytes((RAIZ / "colab/sft/na_vm.sh").read_bytes())
+    dados = tmp_path / "dados"
+    dados.mkdir()
+    (dados / "valid.jsonl").write_text("{}\n")
+    if saida == "treino":
+        (dados / "train.jsonl").write_text("{}\n")
+    (tmp_path / "presets").mkdir()
+    (tmp_path / "presets/fixture.yaml").touch()
+    binarios = tmp_path / "bin"
+    binarios.mkdir()
+    gpu = binarios / "nvidia-smi"
+    gpu.write_text("#!/bin/sh\necho 'NVIDIA L4'\n")
+    gpu.chmod(0o755)
+    python = binarios / "python"
+    python.write_text(
+        f"#!{sys.executable}\n"
+        + textwrap.dedent(
+            """\
+            import os
+            import sys
+            from pathlib import Path
+
+            if sys.argv[1:3] == ["-m", "pip"]:
+                sys.exit(0)
+            assert sys.argv[1:] == [
+                "-u", "00_sft_peft.py", "--modo", "run0", "--preset", "presets/fixture.yaml",
+                "--dados", "dados", "--saida", "saida",
+            ]
+            Path("worker-executado").touch()
+            for nome in ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl"):
+                if nome.startswith("predicoes") and os.environ["SAIDA_SIMULADA"] == "incompleta":
+                    continue
+                (Path("saida") / nome).write_bytes(nome.encode() + b"\\n")
+            if os.environ["SAIDA_SIMULADA"] == "adaptadores":
+                Path("saida/adaptadores").mkdir()
+            """
+        )
+    )
+    python.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": str(binarios) + os.pathsep + os.environ["PATH"],
+        "SAIDA_SIMULADA": saida,
+    }
+    res = subprocess.run(
+        ["bash", str(tmp_path / "na_vm.sh"), "run0"], env=env, timeout=10, check=False
+    )
+    esperado = {"completa": 0, "incompleta": 65, "adaptadores": 65, "treino": 64}[saida]
+    assert res.returncode == esperado
+    assert (tmp_path / "retorno").read_text().strip() == str(esperado)
+    assert (tmp_path / "worker-executado").exists() == (saida != "treino")
+    assert not list(tmp_path.glob("adaptador*"))
+    manifesto = tmp_path / "resultados.sha256"
+    if saida == "completa":
+        linhas = manifesto.read_text().splitlines()
+        for linha in linhas:
+            digest, nome = linha.split("  ")
+            assert hashlib.sha256((tmp_path / "saida" / nome).read_bytes()).hexdigest() == digest
+        assert len(linhas) == 3
+    else:
+        assert not manifesto.exists()
+
+
 # O worker substitui somente o Python da GPU. setsid, timeout, sinais, /proc e a limpeza são reais.
 CARGA_LINUX = r"""
 set -euo pipefail
@@ -373,7 +502,7 @@ export PATH="$trabalho/bin:$PATH"
 setsid sleep 80 &
 sentinela=$!
 limpar_fixture() {
-  for script in "$trabalho"/sft-smoke-*/na_vm.sh; do
+  for script in "$trabalho"/sft-*/na_vm.sh; do
     if [[ -f "$script" ]]; then bash "$script" --parar; fi
   done
   kill "$sentinela" 2>/dev/null || true
@@ -382,12 +511,17 @@ limpar_fixture() {
 trap limpar_fixture EXIT
 ativos() { ps -eo pid=,pgid=,stat= | awk -v g="$1" '$2==g && $3 !~ /^Z/ {print $1}'; }
 for modo in parar prazo; do
-  if [[ $modo == parar ]]; then id=100000000001; segundos=26; else id=100000000002; segundos=3; fi
-  dir="$trabalho/sft-smoke-$id"
-  mkdir -p "$dir/presets"
+  if [[ $modo == parar ]]; then
+    rodada=smoke; id=100000000001; segundos=26
+  else
+    rodada=run0; id=100000000002; segundos=3
+  fi
+  dir="$trabalho/sft-$rodada-$id"
+  mkdir -p "$dir/presets" "$dir/dados"
+  echo '{}' > "$dir/dados/valid.jsonl"
   cp "$origem" "$dir/na_vm.sh"
   touch "$dir/presets/fixture.yaml"
-  (cd "$dir" && bash na_vm.sh --lancar "$(( $(date +%s) + segundos ))" smoke)
+  (cd "$dir" && bash na_vm.sh --lancar "$(( $(date +%s) + segundos ))" "$rodada")
   for i in {1..30}; do [[ -s "$dir/filho.pid" ]] && break; sleep .1; done
   grupo=$(cat "$dir/grupo.pid")
   filho=$(cat "$dir/filho.pid")

@@ -102,7 +102,7 @@ MODOS=4bit-hf REQUISITOS=requirements-hf.txt MODELO=26b-a4b MIN_GPU_MIB=75000 TE
 
 ## Ablação do contrato v1
 
-O lançador recebe a pasta dos splits aprovados da v12. Confira o comprimento com `scripts/02_inspect_tokens.py`, o tokenizer da revisão do preset e `enable_thinking=false`. A execução também confere o prefixo e a máscara nos IDs de tokens de cada exemplo antes de carregar os pesos. O envio à VM contém apenas os splits de treino e validação.
+O lançador recebe a pasta dos splits aprovados da v12. Confira o comprimento com `scripts/02_inspect_tokens.py`, o tokenizer da revisão do preset e `enable_thinking=false`. A execução também confere o prefixo e a máscara nos IDs de tokens de cada exemplo antes de carregar os pesos. O smoke e o Run 2 enviam à VM os splits de treino e validação.
 
 ```bash
 colab/sft/01_rodar_sft.sh smoke --dados "$SPLITS_V12" --runs runs
@@ -111,14 +111,21 @@ colab/sft/01_rodar_sft.sh run2 --dados "$SPLITS_V12" --runs runs
 
 Rode o segundo comando depois que o primeiro concluir duas atualizações, reduzir a loss nos mesmos oito exemplos e produzir as métricas. O teto padrão do smoke é 0,49 unidade, e o do Run 2 é 6. `TETO_UNIDADES` aceita um valor menor. A trava impede dois lançamentos locais simultâneos. Após alocar a L4 por CLI, o responsável pode encerrar a sessão que abriu no navegador.
 
-Para aproveitar a L4 aberta no navegador, use o alias da sessão e o arquivo de configuração privado do CLI que a identifica. Nesta sequência, o smoke preserva a VM mesmo se atingir o teto ou falhar. Depois de conferir o smoke, o Run 2 usa o mesmo alias e confirma o `colab stop` ao terminar.
+Para aproveitar a L4 aberta no navegador, use o alias da sessão e o arquivo de configuração privado do CLI que a identifica. Nesta sequência, o smoke preserva a VM mesmo se atingir o teto ou falhar. O Run 2 preserva a sessão para a avaliação zero-shot. No último comando, o lançador confirma o `colab stop` após recolher os resultados.
 
 ```bash
 colab/sft/01_rodar_sft.sh smoke --dados "$SPLITS_V12" --runs runs \
   --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB" --preservar-sessao
 colab/sft/01_rodar_sft.sh run2 --dados "$SPLITS_V12" --runs runs \
+  --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB" --preservar-sessao
+colab/sft/01_rodar_sft.sh run0 --dados "$SPLITS_V12" --runs runs \
   --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB"
 ```
+
+O Run 0 avalia o E4B original em BF16 na mesma L4 do Run 2, com teto adicional de 2 unidades.
+O único split enviado é `valid.jsonl`. O lançador confere o SHA-256 de `config-efetiva.json`,
+`predicoes-valid.jsonl` e `metricas.json` antes de publicá-los na pasta privada da rodada.
+Use `--preservar-sessao` no Run 0 quando o responsável pedir que a VM permaneça disponível.
 
 Com sessão existente, o CLI envia os arquivos para uma pasta exclusiva da rodada, confere a GPU por SSH e instala os requisitos num ambiente virtual que reutiliza o PyTorch do notebook. A busca dos pesos, tokenizer e configuração da revisão do preset ocorre durante a instalação. O temporizador remoto limita o grupo de processos da rodada mesmo se a conexão SSH cair. O encerramento local verifica esse grupo e registra em `controle.json` se o endpoint foi mantido ou encerrado. A VM preservada continua consumindo unidades durante a ociosidade e entre rodadas. O teto limita a janela de trabalho, e a cobrança da sessão segue até o `colab stop`. Sem `--preservar-sessao`, um smoke bem-sucedido também mantém a VM para o Run 2, e uma falha aciona o encerramento.
 

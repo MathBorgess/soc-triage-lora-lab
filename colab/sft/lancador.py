@@ -17,7 +17,8 @@ from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
 REPO = AQUI.parents[1]
-LIMITE = {"smoke": 0.49, "run2": 6.0}
+LIMITE = {"smoke": 0.49, "run2": 6.0, "run0": 2.0}
+RESULTADOS = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
 RESERVA_STOP = 75
 INTERVALO_SALDO = 20
 CONSULTA_SALDO = 12
@@ -47,6 +48,11 @@ def preparar(sessao, argumentos):
     parser.add_argument("--config-colab", type=Path)
     parser.add_argument("--preservar-sessao", action="store_true")
     a = parser.parse_args(argumentos)
+    if a.modo == "run0":
+        if not a.sessao_existente:
+            parser.error("O Run 0 foi autorizado na mesma sessão existente do Run 2")
+        if a.checkpointing:
+            parser.error("--checkpointing é uma opção de treino")
     if bool(a.sessao_existente) != bool(a.config_colab):
         parser.error("--sessao-existente e --config-colab devem ser usados juntos")
     if a.preservar_sessao and not a.sessao_existente:
@@ -57,12 +63,13 @@ def preparar(sessao, argumentos):
     if not 0 < teto <= LIMITE[a.modo]:
         raise ValueError(f"TETO_UNIDADES deve estar entre zero (exclusivo) e {LIMITE[a.modo]}.")
     entradas = {
-        "dados/train.jsonl": a.dados / "train.jsonl",
         "dados/valid.jsonl": a.dados / "valid.jsonl",
         "presets/" + a.preset.name: a.preset,
         "requirements-hf.txt": AQUI.parent / "requirements-hf.txt",
         **{nome: AQUI / nome for nome in ("na_vm.sh", "00_sft_peft.py", "avaliacao.py")},
     }
+    if a.modo != "run0":
+        entradas["dados/train.jsonl"] = a.dados / "train.jsonl"
     for caminho in (REPO / "src/soc_triage").rglob("*.py"):
         entradas[caminho.relative_to(REPO).as_posix()] = caminho
     if not all(p.is_file() and not p.is_symlink() for p in entradas.values()):
@@ -348,7 +355,7 @@ def executar(pasta, c):
                 c["retorno"] = int(rc[1])
                 gravar(pasta, c)
                 if c["retorno"]:
-                    raise ValueError(f"Treinador terminou com código {c['retorno']}.")
+                    raise ValueError(f"Worker terminou com código {c['retorno']}.")
                 return
             if etapa and etapa[1] != anterior:
                 anterior = etapa[1]
@@ -413,19 +420,43 @@ def adaptadores_por_ssh(pasta, c, esperado):
     return True
 
 
+def recolher_run0(pasta, c):
+    manifesto = "resultados.sha256"
+    if c.get("retorno") != 0:
+        parciais = pasta / "parciais"
+        parciais.mkdir(exist_ok=True)
+        for nome in RESULTADOS:
+            baixar(parciais, c, "saida/" + nome, nome, 8)
+        return
+
+    with tempfile.TemporaryDirectory(dir=pasta, prefix=".resultados-") as diretorio:
+        temporario = Path(diretorio)
+        if not baixar(temporario, c, manifesto, manifesto):
+            raise RuntimeError("Manifesto SHA-256 da avaliação ausente.")
+        for nome in RESULTADOS:
+            if not baixar(temporario, c, "saida/" + nome, nome):
+                raise RuntimeError(f"Resultado da avaliação ausente: {nome}.")
+        # A ordem e os nomes são fixos. Nunca use caminhos do manifesto para acessar o disco.
+        calculado = [
+            f"{hashlib.sha256((temporario / nome).read_bytes()).hexdigest()}  {nome}"
+            for nome in RESULTADOS
+        ]
+        if (temporario / manifesto).read_text().splitlines() != calculado:
+            raise ValueError("SHA-256 dos resultados do Run 0 divergiu.")
+        for nome in (*RESULTADOS, manifesto):
+            (temporario / nome).replace(pasta / nome)
+
+
 def recolher(pasta, c):
-    obrigatorios = ("metricas.json", "config-efetiva.json", "predicoes-valid.jsonl")
-    # Sempre tente o diagnóstico primeiro se o treino foi interrompido.
-    ordem = [
-        "vm.log",
-        "etapa",
-        *("saida/" + n for n in obrigatorios),
-        "saida/treino-metricas.jsonl",
-    ]
-    for origem in ordem:
-        baixar(pasta, c, origem, Path(origem).name, 8)
+    for nome in ("vm.log", "etapa"):
+        baixar(pasta, c, nome, nome, 8)
+    if c["modo"] == "run0":
+        recolher_run0(pasta, c)
+        return
+    for nome in (*RESULTADOS, "treino-metricas.jsonl"):
+        baixar(pasta, c, "saida/" + nome, nome, 8)
     sucesso = c.get("retorno") == 0
-    if sucesso and not all((pasta / n).is_file() for n in obrigatorios):
+    if sucesso and not all((pasta / n).is_file() for n in RESULTADOS):
         raise RuntimeError("Métricas, configuração ou predições ausentes.")
     if not baixar(pasta, c, "adaptadores.sha256", "adaptadores.sha256"):
         if sucesso:

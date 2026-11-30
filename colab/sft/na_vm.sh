@@ -6,7 +6,7 @@ if [[ ${1:-} == --lancar || ${1:-} == --parar ]]; then
   exec 8>.disparo.lock
   flock -w 5 -x 8
   rodada=${PWD##*/}
-  [[ "$rodada" =~ ^sft-(smoke|run2)-[0-9a-f]{12}$ ]]
+  [[ "$rodada" =~ ^sft-(smoke|run2|run0)-[0-9a-f]{12}$ ]]
   if [[ $1 == --lancar ]]; then
     [[ ! -e .encerrar && ! -e grupo.pid ]] || exit 0
     [[ $2 =~ ^[0-9]+$ ]]
@@ -44,6 +44,15 @@ mkdir .iniciado 2>/dev/null || exit 0
 mkdir -p saida
 trap 'echo "$?" > retorno.tmp; mv retorno.tmp retorno' EXIT
 estado() { echo "$*" > etapa.tmp && mv etapa.tmp etapa; }
+modo=$1
+shift
+case "$modo" in
+  run0)
+    [[ $# == 0 && -s dados/valid.jsonl && ! -e dados/train.jsonl && ! -e dados/test.jsonl ]] || exit 64
+    ;;
+  smoke|run2) ;;
+  *) exit 64 ;;
+esac
 estado instalacao
 presets=(presets/*.yaml)
 [[ ${#presets[@]} == 1 && -f "${presets[0]}" ]]
@@ -83,13 +92,19 @@ fi
 (( instalacao == 0 )) || exit "$instalacao"
 gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader)
 [[ "$gpu" == *L4* ]]
-modo=$1
-shift
-estado treino
+if [[ $modo == run0 ]]; then estado avaliacao; else estado treino; fi
 export PYTHONPATH="$PWD/src"
-treino=0
-python -u 00_sft_peft.py --modo "$modo" --preset "${presets[0]}" --dados dados --saida saida "$@" || treino=$?
+resultado=0
+python -u 00_sft_peft.py --modo "$modo" --preset "${presets[0]}" --dados dados --saida saida "$@" || resultado=$?
 estado empacotando
+if [[ $modo == run0 ]]; then
+  (( resultado == 0 )) || exit "$resultado"
+  [[ ! -e saida/adaptadores ]] || exit 65
+  arquivos=(metricas.json config-efetiva.json predicoes-valid.jsonl)
+  for nome in "${arquivos[@]}"; do [[ -s saida/$nome ]] || exit 65; done
+  (cd saida && sha256sum "${arquivos[@]}") > resultados.sha256
+  exit 0
+fi
 if [[ -d saida/adaptadores ]]; then
   tar -czf adaptadores.tar.gz -C saida adaptadores
   # Arquivos pequenos cabem nas transferências pela API de conteúdo do notebook.
@@ -97,7 +112,7 @@ if [[ -d saida/adaptadores ]]; then
   sha256sum adaptadores.tar.gz > adaptadores.sha256
   ls adaptador-parte-* > partes.txt
 fi
-if [[ "$treino" == 0 ]]; then
+if [[ "$resultado" == 0 ]]; then
   test -s saida/metricas.json && test -s saida/config-efetiva.json && test -s saida/predicoes-valid.jsonl && test -s partes.txt || exit 65
 fi
-exit "$treino"
+exit "$resultado"

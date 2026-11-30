@@ -1,4 +1,4 @@
-"""SFT do contrato v1 com PiSSA no original BF16 e quantização posterior do resíduo."""
+"""Ablação do contrato v1 com avaliação da base BF16 e SFT sobre o resíduo PiSSA."""
 
 from __future__ import annotations
 
@@ -21,9 +21,24 @@ CHAVES = {"self_attn." + p + "_proj" for p in ("q", "k", "v", "o")} | {
     "mlp." + p + "_proj" for p in ("gate", "up", "down")
 }
 PACOTES = ("torch", "transformers", "peft", "bitsandbytes", "accelerate", "datasets", "trl")
+# Referência do Run 0 MLX em runs/run0-valid-v12/config-efetiva.json.
+VALID_V12_SHA256 = "67639bb399077c05b4e667c194155ac420b284de4b2a8d8188f51eb9e09dde19"
 
 
 def mapear(preset, modo, checkpointing=False):
+    if modo == "run0":
+        if checkpointing:
+            raise ValueError("Checkpointing exige uma rodada de treino.")
+        return {
+            "modelo": preset["pissa_source_model"],
+            "revisao": preset["pissa_source_revision"],
+            "seed": preset["seed"],
+            "quantizacao": "bf16",
+            "enable_thinking": False,
+            "max_seq_length": 1024,
+            "adaptador": None,
+            "max_steps": 0,
+        }
     lora = preset["lora_parameters"]
     rank = lora["rank"]
     alpha = rank * lora["scale"]
@@ -197,9 +212,7 @@ def carregar_texto_original(origem, revisao, device):
     )
 
 
-def preparar_base(preset, plano, inicial, residuo, relatorio):
-    import torch
-    from peft import LoraConfig, get_peft_model
+def carregar_base_de_texto(plano, relatorio):
     from transformers import GenerationConfig
 
     origem = plano["modelo"]
@@ -215,10 +228,19 @@ def preparar_base(preset, plano, inicial, residuo, relatorio):
             "O carregamento do decodificador de texto deixou pesos ausentes ou incompatíveis."
         )
     modelo.generation_config = GenerationConfig.from_pretrained(origem, revision=revisao)
+    relatorio["generation_eos"] = modelo.generation_config.eos_token_id
+    return modelo
+
+
+def preparar_base(preset, plano, inicial, residuo, relatorio):
+    import torch
+    from peft import LoraConfig, get_peft_model
+
+    modelo = carregar_base_de_texto(plano, relatorio)
     alvos = alvos_textuais(modelo, plano["target_keys"], preset["pissa_optional_keys"])
     if any(not isinstance(modelo.get_submodule(n), torch.nn.Linear) for n in alvos):
         raise ValueError("PiSSA exige projeções lineares densas no original BF16.")
-    relatorio.update(alvos=alvos, generation_eos=modelo.generation_config.eos_token_id)
+    relatorio["alvos"] = alvos
     cfg = LoraConfig(
         task_type="CAUSAL_LM",
         r=plano["r"],
@@ -370,6 +392,71 @@ def treinar(args, tokenizer, dados, plano, residuo, adaptadores, estado):
     return modelo
 
 
+def avaliar_run0(args, estado, plano, tokenizer, valid, inicio):
+    import torch
+    from avaliacao import MAX_NOVOS_TOKENS, avaliar
+    from huggingface_hub import hf_hub_download
+
+    from soc_triage.prompts import PROMPT_VERSION
+
+    fase(estado, args.saida, "carregar_original_bf16")
+    torch.cuda.reset_peak_memory_stats()
+    t = time.monotonic()
+    modelo = carregar_base_de_texto(plano, estado)
+    if modelo.dtype != torch.bfloat16 or getattr(modelo, "is_quantized", False):
+        raise ValueError("O Run 0 exige o decodificador original em BF16.")
+    modelo.requires_grad_(False)
+    modelo.config.use_cache = True
+    torch.cuda.synchronize()
+    estado["segundos_carregar_base"] = time.monotonic() - t
+    estado["pico_cuda_ate_carga_bytes"] = torch.cuda.max_memory_allocated()
+    for nome in (
+        "config.json",
+        "generation_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "chat_template.jinja",
+    ):
+        caminho = hf_hub_download(
+            plano["modelo"], nome, revision=plano["revisao"], local_files_only=True
+        )
+        estado["sha256"][nome] = hashlib.sha256(Path(caminho).read_bytes()).hexdigest()
+    estado.update(
+        model=plano["modelo"],
+        classe_modelo=type(modelo).__name__,
+        dtype=str(modelo.dtype),
+        source_revision=plano["revisao"],
+        model_config_sha256=estado["sha256"]["config.json"],
+        adapter_path=None,
+        adapter_sha256=None,
+        disable_thinking=True,
+        prompt_version=PROMPT_VERSION,
+        generation={
+            "temperature": 0.0,
+            "max_tokens": MAX_NOVOS_TOKENS,
+            "seed": plano["seed"],
+            "do_sample": False,
+            "num_beams": 1,
+            "batch_size_inicial": 4,
+        },
+        data={
+            "valid": {
+                "path": str(args.dados / "valid.jsonl"),
+                "sha256": estado["sha256"]["valid.jsonl"],
+            }
+        },
+    )
+    fase(estado, args.saida, "geracao_gulosa_validacao")
+    resultado = avaliar(modelo, tokenizer, valid, args.saida, batch_size=4)
+    estado["segundos_avaliacao"] = resultado["resources"]["wall_seconds"]
+    estado["pico_cuda_avaliacao_bytes"] = torch.cuda.max_memory_allocated()
+    estado["pico_cuda_bytes"] = max(
+        estado["pico_cuda_ate_carga_bytes"], estado["pico_cuda_avaliacao_bytes"]
+    )
+    estado["tempo_total_s"] = time.monotonic() - inicio
+    fase(estado, args.saida, "concluido")
+
+
 def executar(args, estado):
     import torch
     from avaliacao import avaliar
@@ -378,18 +465,23 @@ def executar(args, estado):
     inicio = time.monotonic()
     preset = yaml.safe_load(args.preset.read_text())
     plano = mapear(preset, args.modo, args.checkpointing)
-    if args.modo == "run2" and args.preset.stem != "run2_qlora_all_linear":
-        raise ValueError("O modo run2 exige o preset do Run 2.")
+    if args.modo in ("run0", "run2") and args.preset.stem != "run2_qlora_all_linear":
+        raise ValueError(f"O modo {args.modo} exige o preset do Run 2.")
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported(including_emulation=False):
-        raise ValueError("O SFT requer GPU com computação BF16.")
+        raise ValueError("A ablação requer GPU com computação BF16.")
     set_seed(plano["seed"])
+    pacotes = (
+        ("torch", "transformers", "accelerate", "huggingface-hub", "pydantic", "scikit-learn")
+        if args.modo == "run0"
+        else PACOTES
+    )
     estado.update(
         preset=preset,
         mapeamento=plano,
         gpu=torch.cuda.get_device_name(0),
         python=platform.python_version(),
         cuda_torch=torch.version.cuda,
-        versoes={n: metadata.version(n) for n in PACOTES},
+        versoes={n: metadata.version(n) for n in pacotes},
         sha256={},
         inspecao={},
     )
@@ -398,11 +490,17 @@ def executar(args, estado):
     if tokenizer.pad_token_id is None:
         raise ValueError("Tokenizer do E4B sem pad_token_id")
     tokenizados = {}
-    for split in ("train", "valid"):
+    for split in ("valid",) if args.modo == "run0" else ("train", "valid"):
         caminho = args.dados / f"{split}.jsonl"
         bruto = caminho.read_bytes()
         estado["sha256"][caminho.name] = hashlib.sha256(bruto).hexdigest()
         linhas = [json.loads(l) for l in bruto.splitlines() if l.strip()]
+        if args.modo == "run0" and (
+            len(linhas) != 177 or estado["sha256"][caminho.name] != VALID_V12_SHA256
+        ):
+            raise ValueError(
+                "O Run 0 exige os 177 exemplos da validação v12 com o SHA-256 da referência MLX."
+            )
         tokenizados[split], estado["inspecao"][split] = inspecionar(
             tokenizer, linhas, plano["max_seq_length"]
         )
@@ -415,6 +513,9 @@ def executar(args, estado):
         for i in estado["inspecao"].values()
     ):
         raise ValueError("Falha na inspeção dos splits do SFT. Veja as contagens por split.")
+    if args.modo == "run0":
+        avaliar_run0(args, estado, plano, tokenizer, valid_original, inicio)
+        return
     adaptadores = args.saida / "adaptadores"
     adaptadores.mkdir()
     # A VM descarta o resíduo ao fim. A saída transferida contém apenas os adaptadores.
@@ -507,7 +608,7 @@ def main():
     p.add_argument("--preset", type=Path, required=True)
     p.add_argument("--dados", type=Path, required=True)
     p.add_argument("--saida", type=Path, required=True)
-    p.add_argument("--modo", choices=["smoke", "run2", "completo"], required=True)
+    p.add_argument("--modo", choices=["smoke", "run0", "run2", "completo"], required=True)
     p.add_argument("--checkpointing", action="store_true")
     args = p.parse_args()
     args.saida.mkdir(parents=True, exist_ok=True)

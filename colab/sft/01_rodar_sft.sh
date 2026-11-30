@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 077
 aqui=$(cd "$(dirname "$0")" && pwd)
-if [[ $# -lt 1 || ( "$1" != smoke && "$1" != run2 ) ]]; then
-  echo "Uso: $0 smoke|run2 --dados DIR --runs DIR [--preset YAML] [--checkpointing] [--sessao-existente NOME --config-colab ARQUIVO [--preservar-sessao]]" >&2
+if [[ $# -lt 1 || ( "$1" != smoke && "$1" != run2 && "$1" != run0 ) ]]; then
+  echo "Uso: $0 smoke|run2|run0 --dados DIR --runs DIR [--preset YAML] [--checkpointing] [--sessao-existente NOME --config-colab ARQUIVO [--preservar-sessao]]" >&2
   exit 2
 fi
 modo=$1
