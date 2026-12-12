@@ -214,7 +214,10 @@ def ler_apache(texto: str, fonte: str, linha: int) -> Evento:
     achado = APACHE.match(texto)
     if not achado:
         return Evento("apache", fonte, linha, texto, None, "fora_do_formato", {})
-    instante = datetime.strptime(achado["carimbo"], "%d/%b/%Y:%H:%M:%S %z")
+    try:
+        instante = datetime.strptime(achado["carimbo"], "%d/%b/%Y:%H:%M:%S %z")
+    except ValueError:
+        return Evento("apache", fonte, linha, texto, None, "fora_do_formato", {})
     partes = achado["requisicao"].split(" ")
     metodo, caminho, protocolo = (partes + ["", "", ""])[:3] if len(partes) >= 2 else ("", "", "")
     campos = {k: v for k, v in achado.groupdict().items() if v is not None}
