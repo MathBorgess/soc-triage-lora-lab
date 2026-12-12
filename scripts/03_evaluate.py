@@ -101,7 +101,7 @@ def main() -> int:
     if args.model and not args.adapter_path:
         adapter = None  # modelo explícito sem adaptador é zero-shot
     disable_thinking = preset.get("disable_thinking", True)
-    revision = args.revision or preset.get("pissa_source_revision")
+    revision = args.revision if args.model else args.revision or preset.get("pissa_source_revision")
     splits = args.split or ["valid"]
     seed = int(preset.get("seed", 42))
 
