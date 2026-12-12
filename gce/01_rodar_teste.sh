@@ -103,9 +103,15 @@ apagar() {
 }
 
 log "enviando a entrada para $DESTINO/entrada/"
-rodar gcloud storage cp -q "$RAIZ/colab/00_teste_de_encaixe.py" "$RAIZ/colab/requirements-hf.txt" \
-  "$DESTINO/entrada/"
-rodar gcloud storage cp -q "$PROMPTS" "$DESTINO/entrada/prompts.jsonl"
+if ! rodar gcloud storage cp -q "$RAIZ/colab/00_teste_de_encaixe.py" \
+  "$RAIZ/colab/requirements-hf.txt" "$DESTINO/entrada/"; then
+  log "falha ao enviar os arquivos do teste; a VM não será criada" >&2
+  exit 1
+fi
+if ! rodar gcloud storage cp -q "$PROMPTS" "$DESTINO/entrada/prompts.jsonl"; then
+  log "falha ao enviar os prompts; a VM não será criada" >&2
+  exit 1
+fi
 
 log "criando a VM spot $NOME"
 INICIO_VM=$(date +%s)
