@@ -78,14 +78,17 @@ mkdir -p "$SAIDA"
 log "perfil $PERFIL: $TIPO em $ZONA, spot, até $MINUTOS min; teto estimado de US\$ $TETO_USD"
 
 if [ -z "${IMAGEM_FAMILIA:-}" ]; then
-  IMAGEM_FAMILIA=$(gcloud compute images list --project deeplearning-platform-release \
-    --no-standard-images --filter="family~^common-cu12" --format="value(family)" 2> /dev/null \
-    | grep -E "ubuntu-2204" | sort -uV | tail -1)
+  if [ "$DRY_RUN" = "1" ]; then
+    IMAGEM_FAMILIA="<familia-da-imagem>"
+  else
+    IMAGEM_FAMILIA=$(gcloud compute images list --project deeplearning-platform-release \
+      --no-standard-images --filter="family~^common-cu12" --format="value(family)" 2> /dev/null \
+      | grep -E "ubuntu-2204" | sort -uV | tail -1)
+  fi
 fi
 if [ -z "$IMAGEM_FAMILIA" ]; then
   log "não achei a família da imagem; defina IMAGEM_FAMILIA (veja gce/README.md)"
-  [ "$DRY_RUN" = "1" ] || exit 1
-  IMAGEM_FAMILIA="<familia-da-imagem>"
+  exit 1
 fi
 log "imagem: deeplearning-platform-release/$IMAGEM_FAMILIA"
 
