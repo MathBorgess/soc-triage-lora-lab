@@ -162,6 +162,8 @@ Parcela dos Recortes reprojetados com cada Sinal do `sinais-0.1`, por Modalidade
 
 ## Como o responsável revisa a fila
 
+> Atualização de 30/11/2026. O roteiro abaixo documenta a reprojeção inicial. Para uma revisão atual, use os [pacotes por grupo e as fichas de decisão](14-revisao-do-dataset-v2.md).
+
 1. Abra `data/processed/guardiao-v2-r01/fila-de-revisao.csv`. Cada linha é um Recorte, com os motivos, o rótulo da v12 e o hash do Recorte reprojetado.
 2. Para cada ID, compare a entrada da v12 (`soc-triage-v12/splits/revisao.csv`) com o `texto_v2` do mesmo ID em `data/processed/guardiao-v2-r01/recortes.jsonl`.
 3. Preencha as colunas de decisão:
