@@ -85,6 +85,21 @@ def test_le_apache_com_e_sem_vhost():
     assert ler_apache("linha quebrada", "f", 3).tipo == "fora_do_formato"
 
 
+def test_data_apache_invalida_nao_interrompe_leitura():
+    invalida = '192.0.2.20 - - [29/Feb/2023:03:57:54 +0000] "GET / HTTP/1.1" 200 512'
+    valida = invalida.replace("2023", "2024")
+    fonte = fonte_de_texto("data/raw/sintetico/access.log", "access.log", f"{invalida}\n{valida}")
+
+    malformado, requisicao = ler_fonte(fonte, "apache")
+
+    assert (malformado.linha, malformado.texto) == (1, invalida)
+    assert malformado.tipo == "fora_do_formato"
+    assert malformado.instante is None
+    assert malformado.campos == {}
+    assert (requisicao.linha, requisicao.tipo) == (2, "requisicao")
+    assert requisicao.instante == datetime(2024, 2, 29, 3, 57, 54, tzinfo=UTC)
+
+
 def test_le_eve():
     alerta = json.dumps(
         {
