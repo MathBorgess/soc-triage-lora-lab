@@ -78,14 +78,17 @@ mkdir -p "$SAIDA"
 log "perfil $PERFIL: $TIPO em $ZONA, spot, até $MINUTOS min; teto estimado de US\$ $TETO_USD"
 
 if [ -z "${IMAGEM_FAMILIA:-}" ]; then
-  IMAGEM_FAMILIA=$(gcloud compute images list --project deeplearning-platform-release \
-    --no-standard-images --filter="family~^common-cu12" --format="value(family)" 2> /dev/null \
-    | grep -E "ubuntu-2204" | sort -uV | tail -1)
+  if [ "$DRY_RUN" = "1" ]; then
+    IMAGEM_FAMILIA="<familia-da-imagem>"
+  else
+    IMAGEM_FAMILIA=$(gcloud compute images list --project deeplearning-platform-release \
+      --no-standard-images --filter="family~^common-cu12" --format="value(family)" 2> /dev/null \
+      | grep -E "ubuntu-2204" | sort -uV | tail -1)
+  fi
 fi
 if [ -z "$IMAGEM_FAMILIA" ]; then
   log "não achei a família da imagem; defina IMAGEM_FAMILIA (veja gce/README.md)"
-  [ "$DRY_RUN" = "1" ] || exit 1
-  IMAGEM_FAMILIA="<familia-da-imagem>"
+  exit 1
 fi
 log "imagem: deeplearning-platform-release/$IMAGEM_FAMILIA"
 
@@ -103,9 +106,15 @@ apagar() {
 }
 
 log "enviando a entrada para $DESTINO/entrada/"
-rodar gcloud storage cp -q "$RAIZ/colab/00_teste_de_encaixe.py" "$RAIZ/colab/requirements-hf.txt" \
-  "$DESTINO/entrada/"
-rodar gcloud storage cp -q "$PROMPTS" "$DESTINO/entrada/prompts.jsonl"
+if ! rodar gcloud storage cp -q "$RAIZ/colab/00_teste_de_encaixe.py" \
+  "$RAIZ/colab/requirements-hf.txt" "$DESTINO/entrada/"; then
+  log "falha ao enviar os arquivos do teste; a VM não será criada" >&2
+  exit 1
+fi
+if ! rodar gcloud storage cp -q "$PROMPTS" "$DESTINO/entrada/prompts.jsonl"; then
+  log "falha ao enviar os prompts; a VM não será criada" >&2
+  exit 1
+fi
 
 log "criando a VM spot $NOME"
 INICIO_VM=$(date +%s)

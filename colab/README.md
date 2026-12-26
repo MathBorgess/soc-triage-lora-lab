@@ -136,6 +136,20 @@ já presentes na L4 com os dois membros correspondentes do arquivo local. Só a 
 como split. Ao terminar, o CLI confere as três saídas da avaliação e confirma o encerramento
 da L4.
 
+### Retomar a avaliação convertida em uma L4 substituta
+
+A primeira VM terminou a avaliação com código zero. O Mac recuperou as predições de 0 a 151. Para completar a validação aprovada da v12 com o orçamento restante, use a pasta `recuperado` daquela execução.
+
+```bash
+TETO_UNIDADES=1.22 colab/sft/01_rodar_sft.sh recuperar-bf16 \
+  --recuperado "$RESULTADO_BF16/recuperado" --dados "$SPLITS_V12" --runs runs \
+  --sessao-existente "$SESSAO" --config-colab "$CONFIG_COLAB"
+```
+
+O lançador reavalia localmente as 152 respostas e confere a proveniência, o preset e o SHA-256 da validação. O pacote leva o split de validação e quatro assinaturas de conferência. Na nova L4, o worker baixa o adaptador público na revisão `41314379f0b87ce1238da66641776cc0a1b109df` com acesso anônimo e confere os SHA-256 dos pesos e da configuração. Ele verifica modelo, tokenizer, versões, GPU e configuração de geração contra o registro original. Repete o lote 148 a 151 e compara resposta, contagens de tokens e encerramento das quatro gerações antes de gerar 152 a 176, mantendo os lotes originais de quatro e o último lote unitário.
+
+A pasta privada `segmento/` guarda as 29 gerações da nova L4 e seus hashes. A pasta `composicao/` reúne as 152 respostas originais e as 25 novas, com ordem e métricas conferidas sobre 177 exemplos. As métricas separam o tempo e o pico medidos na segunda L4. Os totais das duas VMs ficam desconhecidos porque a primeira coleta perdeu essas medições. Após a coleta, o lançador confirma a parada da sessão, salvo quando o responsável indicar `--preservar-sessao`.
+
 Com sessão existente, o CLI envia os arquivos para uma pasta exclusiva da rodada, confere a GPU por SSH e instala os requisitos num ambiente virtual que reutiliza o PyTorch do notebook. A busca dos pesos, tokenizer e configuração da revisão do preset ocorre durante a instalação. O temporizador remoto limita o grupo de processos da rodada mesmo se a conexão SSH cair. O encerramento local verifica esse grupo e registra em `controle.json` se o endpoint foi mantido ou encerrado. A VM preservada continua consumindo unidades durante a ociosidade e entre rodadas. O teto limita a janela de trabalho, e a cobrança da sessão segue até o `colab stop`. Sem `--preservar-sessao`, um smoke bem-sucedido também mantém a VM para o Run 2, e uma falha aciona o encerramento.
 
 Cada execução gera uma pasta própria em `runs/`. O arquivo privado `controle.json` registra o pedido de alocação, as leituras de consumo da conta e a confirmação da parada. Sessões simultâneas também afetam o saldo da conta. O tempo da sessão e a tarifa permitem estimar sua parcela. Os adaptadores inicial, treinado sobre o resíduo e convertido para a base original chegam em um arquivo `.tar.gz` verificado por SHA-256. As predições, os logs e os saldos ficam fora do Git.
