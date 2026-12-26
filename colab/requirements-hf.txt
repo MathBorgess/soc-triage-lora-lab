@@ -6,3 +6,7 @@ peft==0.22.0
 accelerate==1.16.0
 datasets==5.2.0
 bitsandbytes==0.50.2
+# Leitura do preset e pontuação do contrato v1 durante o SFT.
+PyYAML>=6,<7
+pydantic>=2,<3
+scikit-learn>=1.4,<2
