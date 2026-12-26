@@ -6,7 +6,7 @@ if [[ ${1:-} == --lancar || ${1:-} == --parar ]]; then
   exec 8>.disparo.lock
   flock -w 5 -x 8
   rodada=${PWD##*/}
-  [[ "$rodada" =~ ^sft-(smoke|run2|run0|run2-bf16|recuperar-bf16)-[0-9a-f]{12}$ ]]
+  [[ "$rodada" =~ ^sft-(smoke|run2|run0|run2-bf16|recuperar-bf16|dapo-smoke)-[0-9a-f]{12}$ ]]
   if [[ $1 == --lancar ]]; then
     [[ ! -e .encerrar && ! -e grupo.pid ]] || exit 0
     [[ $2 =~ ^[0-9]+$ ]]
@@ -51,6 +51,7 @@ case "$modo" in
   run0|run2-bf16|recuperar-bf16)
     [[ $# == 0 && -s dados/valid.jsonl && ! -e dados/train.jsonl && ! -e dados/test.jsonl ]] || exit 64
     ;;
+  dapo-smoke) [[ $# == 0 && ! -e dados/test.jsonl && ! -e dados/valid.jsonl ]] || exit 64 ;;
   smoke|run2) ;;
   *) exit 64 ;;
 esac
@@ -105,6 +106,14 @@ elif [[ $modo == run2-bf16 ]]; then
   set -- --adaptador "$adaptador"
 fi
 if [[ $modo == run0 || $modo == run2-bf16 ]]; then estado avaliacao; else estado treino; fi
+if [[ $modo == dapo-smoke ]]; then
+  estado dapo
+  opcoes=(--saida saida --passos 3)
+  if [[ -f dados/treino-aprovado.jsonl ]]; then opcoes+=(--treino-aprovado dados/treino-aprovado.jsonl); fi
+  python -u colab/rl/00_smoke_dapo.py "${opcoes[@]}"
+  (cd saida && sha256sum metricas.json config-efetiva.json episodios.jsonl) > resultados.sha256
+  exit 0
+fi
 resultado=0
 python -u 00_sft_peft.py --modo "$modo" --preset "${presets[0]}" --dados dados --saida saida "$@" || resultado=$?
 estado empacotando
