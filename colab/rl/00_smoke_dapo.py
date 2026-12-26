@@ -213,6 +213,17 @@ def executar(args, config, metricas):
     if set(config["eos"]) != {1, 50, 106}:
         raise ValueError("Terminadores divergentes da revisão do Gemma 4.")
     alvos = encaixe.alvos_lora(modelo)
+    peft = LoraConfig(
+        r=16, lora_alpha=32, lora_dropout=0.0, task_type="CAUSAL_LM", target_modules=alvos
+    )
+    if args.adaptador_sft:
+        from sft.aquecimento_v2 import carregar_para_dapo
+
+        modelo, digest = carregar_para_dapo(modelo, args.adaptador_sft, rev, alvos)
+        peft = None
+        config.update(
+            arm="SFT v2 seguido de RL", inicializacao="QLoRA SFT v2", sha256_adaptador_sft=digest
+        )
     opcoes = GRPOConfig(
         output_dir=str(args.saida / "temporarios"),
         max_steps=args.passos,
@@ -252,9 +263,7 @@ def executar(args, config, metricas):
         args=opcoes,
         train_dataset=Dataset.from_list(linhas),
         processing_class=tokenizer,
-        peft_config=LoraConfig(
-            r=16, lora_alpha=32, lora_dropout=0.0, task_type="CAUSAL_LM", target_modules=alvos
-        ),
+        peft_config=peft,
         reward_funcs=recompensa_oficial,
         rollout_func=rodar_grupo(
             tabela,
@@ -316,7 +325,12 @@ def main():
     parser.add_argument("--saida", type=Path, required=True)
     parser.add_argument("--passos", type=int, choices=(1, 2, 3), default=3)
     parser.add_argument("--treino-aprovado", type=Path)
+    parser.add_argument(
+        "--adaptador-sft", type=Path, help="Pasta da rodada de aquecimento v2 concluída."
+    )
     args = parser.parse_args()
+    if args.adaptador_sft and not args.treino_aprovado:
+        parser.error("O braço aquecido precisa dos episódios curados de treino.")
     args.saida.mkdir(parents=True, exist_ok=True)
     if any(
         (args.saida / n).exists()
