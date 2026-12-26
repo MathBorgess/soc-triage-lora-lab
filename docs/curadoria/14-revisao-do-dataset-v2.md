@@ -1,6 +1,8 @@
 # Revisão humana dos Recortes do contrato v2
 
-Em 30/11/2026, a fila da reprojeção `guardiao-v2-r01` gerou 48 pacotes. Cada pacote reúne um grupo inteiro da v12 e conserva o split de cada incidente. Os 348 Recortes seguem à espera da decisão do responsável. A leitura das Fontes recuperou as 2.060 citações de linhas nativas desses Recortes. Uma mesma linha pode aparecer em mais de uma citação. [Critério do ADR 0012](../adr/0012-recorte-v2-no-formato-canonico.md)
+Em 30/11/2026, a fila da reprojeção `guardiao-v2-r01` gerou 48 pacotes. Cada pacote reúne um grupo inteiro da v12 e conserva o split de cada incidente. A leitura das Fontes recuperou as 2.060 citações de linhas nativas dos 348 Recortes da fila. Uma mesma linha pode aparecer em mais de uma citação. [Critério do ADR 0012](../adr/0012-recorte-v2-no-formato-canonico.md)
+
+Naquele dia, o responsável confirmou os rótulos dos 348 Recortes. A tabela descreve a fila original. O [relatório do dataset oficial](15-dataset-v2.md) separa as decisões humanas das verificações técnicas que determinaram quais Trajetórias entraram na versão r01.
 
 | Split original | Grupos | Recortes na fila |
 | --- | ---: | ---: |

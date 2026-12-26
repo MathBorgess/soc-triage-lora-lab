@@ -33,7 +33,7 @@ from .v12 import (
     normalizar_localizador,
 )
 
-VERSAO = "trajetorias-0.1"
+VERSAO = "trajetorias-0.2"
 SPLITS = ("train", "valid", "test")
 RISCO_DE_ENSAIO = "medium"
 
@@ -164,7 +164,7 @@ def montar(d, exemplo, recorte, citados, ancora, ambiente, consultas, decisao=No
         raise ValueError("Rótulo do alvo v12 diverge da revisão")
     if check_ioc_hallucinations(alvo, "\n".join(e.texto for e in citados))["hallucinated"]:
         raise ParaRevisao("ioc_ausente_no_log_nativo")
-    if len(consultas) > 4:  # um fato da Âncora e uma inferência também devem caber nos seis passos.
+    if len(consultas) + 2 > relato.MAX_PASSOS:  # Também entram o fato da Âncora e a inferência.
         raise ParaRevisao("cadeia_excede_seis_passos")
     respostas = [conferir_consulta(ambiente, c) for c in consultas]
     # O Projetor de produção já fornece as contagens canônicas. As consultas reconstroem
@@ -201,6 +201,7 @@ def montar(d, exemplo, recorte, citados, ancora, ambiente, consultas, decisao=No
         trecho = texto_ancora[max(0, pos - 55) : pos + len(trecho) + 55]
     evidencias = [{"id": "e1", "origem": "recorte", "trecho": trecho}]
     cadeia = [{"tipo": "fato", "afirmacao": "A Âncora registra o trecho citado.", "ref": "e1"}]
+    ref_contexto = None
     verificado = []
     mensagens = prompt_v2.build_chat_record_v2(recorte, 0.5)["messages"]
     for i, r in enumerate(respostas, 1):
@@ -236,18 +237,39 @@ def montar(d, exemplo, recorte, citados, ancora, ambiente, consultas, decisao=No
             achado = f"{nome} calculou {campo} igual a {quantidade}."
             evidencias.append({"id": eid, "origem": cid, "trecho": f"{campo}:{quantidade}"})
             cadeia.append({"tipo": "fato", "afirmacao": achado, "ref": eid})
+            ref_contexto = eid
         else:
             achado = f"A consulta {nome} não encontrou linhas na janela."
             cadeia.append({"tipo": "ausencia", "afirmacao": achado, "ref": cid})
         verificado.append({"chamada": cid, "achado": achado})
+    veredito = alvo.triage.verdict
+    rebaixamento = bool(recorte.sinais) and veredito in relato.NAO_ALERTAS
+    if rebaixamento and ref_contexto is None:
+        # ADR 0003. Sem um fato calculado, cite a curadoria por inteiro. Cabeçalho,
+        # declaração de Sinal e localização da Âncora não justificam o Rebaixamento.
+        linhas = [l.texto for l in recorte.contexto if l.tipo == "curadoria" and l.texto.strip()]
+        if not linhas:
+            raise ParaRevisao("rebaixamento_sem_evidencia_de_contexto")
+        if len(cadeia) + len(linhas) + 1 > relato.MAX_PASSOS:
+            raise ParaRevisao("cadeia_excede_seis_passos")
+        for linha in linhas:
+            ref_contexto = f"e{len(evidencias) + 1}"
+            evidencias.append({"id": ref_contexto, "origem": "recorte", "trecho": linha})
+            cadeia.append(
+                {
+                    "tipo": "fato",
+                    "afirmacao": "A curadoria registrou o trecho citado.",
+                    "ref": ref_contexto,
+                }
+            )
     # A inferência e o Handoff reaproveitam a razão já curada. Códigos e textos longos
     # ficam só no rationale original; o portão continua verificando as restrições do Handoff.
-    veredito = alvo.triage.verdict
     razao = alvo.triage.rationale.strip()
     afirmacao = (
         razao if 0 < len(razao) <= 200 else f"A curadoria classifica o Recorte como {veredito}."
     )
-    cadeia.append({"tipo": "inferencia", "afirmacao": afirmacao, "ref": "e1", "veredito": veredito})
+    ref = ref_contexto if rebaixamento else "e1"
+    cadeia.append({"tipo": "inferencia", "afirmacao": afirmacao, "ref": ref, "veredito": veredito})
     base = {
         "log_source": alvo.log_source,
         "normalized_event": alvo.normalized_event,
@@ -280,6 +302,10 @@ def montar(d, exemplo, recorte, citados, ancora, ambiente, consultas, decisao=No
         )
         if not pontuacao.portao.aprovado or not pontuacao.correto:
             raise ParaRevisao("portao:" + ",".join(sorted(pontuacao.portao.regras)))
+        if rebaixamento and not any(
+            local.endswith(".contexto") for local in pontuacao.portao.localizacao[ref]
+        ):
+            raise ParaRevisao("rebaixamento_sem_evidencia_de_contexto")
         alternativas[risco] = {
             "sha256_relato": hashlib.sha256(texto.encode()).hexdigest(),
             "recompensa_de_ensaio": pontuacao.recompensa,

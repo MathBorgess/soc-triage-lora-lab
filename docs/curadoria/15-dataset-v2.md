@@ -1,5 +1,11 @@
 # Dataset oficial e simulação das Trajetórias derivadas do contrato v2
 
+## Regra para novas construções
+
+Desde a versão `trajetorias-0.2`, quando o Recorte tem Sinal e a decisão humana é `benign` ou `expected_admin`, a conclusão precisa citar um fato do Contexto confiável, conforme o [ADR 0003](../adr/0003-defesa-contra-injecao-no-runtime.md). O construtor usa um campo calculado por uma ferramenta ou, na falta dele, cita as linhas da curadoria. O Registro original e a declaração do Sinal, sozinhos, são insuficientes.
+
+Se faltar Evidência de Contexto ou a Cadeia completa exceder seis passos, o Recorte volta à revisão técnica com o rótulo humano intacto. Os números e hashes abaixo documentam a execução de 30/11 com `trajetorias-0.1`. A correção preserva essa edição. Uma nova construção requer outra pasta de saída e nova inspeção de tokens.
+
 ## Dataset oficial de 30/11/2026
 
 O responsável aprovou os Riscos de falso positivo dos 421 Recortes e confirmou os Vereditos e Severidades da v12 nos 348 da fila. Há 5 riscos `low`, 370 `medium` e 46 `high`. O recibo identifica o responsável, a data, o escopo da aprovação e os hashes das propostas, da reprojeção, da revisão v12 e dos pacotes. Os 48 grupos receberam fichas preenchidas, com 348 aprovações aplicadas. A mesma decisão abrangeu os 73 Recortes sem mudança.

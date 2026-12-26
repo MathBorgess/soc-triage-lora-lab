@@ -20,13 +20,13 @@ termos no [GLOSSARY.md](GLOSSARY.md).
 | Curadoria v12 | 1.490 exemplos (1.147 / 177 / 166), splits por incidente |
 | Run 0 (E4B sem treino) | Medido na validação: 80,2% de JSON válido, Macro-F1 0,33 |
 | Projetor, Ambiente de treino e 6 Ferramentas de leitura | Em código, com testes (`src/soc_triage/guardiao/`) |
-| Reprojeção da v12 para o contrato v2 | 421 Recortes reprojetados: 73 sem mudança e 348 na fila de revisão; 253 fora ([relatório](docs/curadoria/13-reprojecao-v2.md)) |
+| Reprojeção da v12 para o contrato v2 | Dos 421 Recortes reprojetados, 73 ficaram sem mudança e 348 passaram pela revisão. Outros 253 ficaram fora do contrato ([relatório](docs/curadoria/13-reprojecao-v2.md)). |
 | Recuperação dos 253 fora do contrato | 253 localizadores verificados nas Fontes. A reprojeção e a revisão de Evidência determinam a entrada de cada Recorte no v2. [Provas dos localizadores](docs/curadoria/14-recuperacao-de-localizadores.md) |
 | Revisão humana da fila v2 | 348 decisões aplicadas nos 48 pacotes. O responsável aprovou os riscos dos 421 Recortes reprojetados. [Guia de revisão](docs/curadoria/14-revisao-do-dataset-v2.md) |
 | Dataset oficial do Guardião v2 | 21 Trajetórias de treino, 7 de validação e nenhuma de teste. A edição pública contém 1 de treino e 2 de validação. [Relatório](docs/curadoria/15-dataset-v2.md) · [Dataset no Hub](https://huggingface.co/datasets/MathBorgess/soc-triage-guardiao-v2) |
 | Contrato v2 do Relato | Em código desde 30/11: relato, portão, recompensa, Tier e prompt v2 (`src/soc_triage/guardiao/`) |
 | Encaixe no Colab | E4B em 4 bits coube na L4 e na T4. Na TPU V5E1 ele não treina ([ADR 0015](docs/adr/0015-tpu-v5e-com-tunix-para-o-e4b.md)). O 26B-A4B só será testado se uma A100 alocar |
-| Treino do Guardião | Não começou |
+| Treino do Guardião | Após a revisão, o [ensaio de aquecimento supervisionado](https://github.com/MathBorgess/soc-triage-lora-lab/pull/20) usou 21 Trajetórias de treino. |
 
 ## Próximos passos
 

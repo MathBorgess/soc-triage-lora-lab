@@ -6,10 +6,17 @@ from dataclasses import replace
 import pytest
 
 from soc_triage.guardiao.ambiente import AmbienteDeTreino
-from soc_triage.guardiao.dataset_v2 import construir, selecionar, validar_destino
+from soc_triage.guardiao.dataset_v2 import (
+    construir,
+    incorporar_decisao,
+    montar,
+    selecionar,
+    validar_destino,
+)
 from soc_triage.guardiao.derivacao import ParaRevisao, conferir_consulta, planejar
 from soc_triage.guardiao.eventos import ler
-from soc_triage.guardiao.recorte import Recorte, contexto, registro, sha256_texto
+from soc_triage.guardiao.portao import conferir
+from soc_triage.guardiao.recorte import Recorte, Sinal, contexto, registro, sha256_texto
 from soc_triage.guardiao.relato import validar_json
 from soc_triage.guardiao.v12 import ExemploV12
 from soc_triage.runlog import sha256
@@ -113,6 +120,87 @@ def preparar(raiz, *, mudanca=False, resumo=RESUMO, forgery=False, grupo_compart
         )
     )
     return processados, entrada
+
+
+def montar_revisado(veredito, curadoria="", *, sinal=True, consultar=False):
+    eventos = [ler("apache", texto, "src", i) for i, texto in enumerate(BRUTAS[:2], 1)]
+    ancora = eventos[-1]
+    exemplo = ExemploV12(
+        "A",
+        "train",
+        "g",
+        "i",
+        "apache",
+        "fixture",
+        RESUMO,
+        "a",
+        veredito=veredito,
+        severidade="low",
+        alvo=dict(ALVO, triage=dict(ALVO["triage"], verdict=veredito)),
+    )
+    decisao = {
+        "veredito": veredito,
+        "severidade": "low",
+        "risco_de_falso_positivo": "medium",
+        "contexto_curado": curadoria,
+    }
+    original = Recorte(
+        "apache",
+        (contexto("Âncora: última linha do Registro.", "ancora"), registro(ancora.texto)),
+        sinais=(Sinal("teste", "v1", "Sinal do exercício"),) if sinal else (),
+    )
+    recorte = incorporar_decisao(original, decisao, exemplo)
+    linha = montar(
+        {"hash_recorte": original.hash()},
+        exemplo,
+        recorte,
+        [ancora],
+        ancora,
+        AmbienteDeTreino("g", ancora.instante, eventos),
+        planejar(RESUMO, ancora, eventos) if consultar else [],
+        decisao,
+    )
+    return recorte, linha["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("veredito", ["benign", "expected_admin"])
+def test_rebaixamento_cita_o_contexto_humano_na_cadeia(veredito):
+    autorizacao = "Manutenção autorizada para este serviço."
+    recorte, texto = montar_revisado(veredito, autorizacao)
+    alvo = validar_json(texto)
+    assert alvo.triage.verdict == veredito
+    assert alvo.evidencia[0].trecho in BRUTAS[1]
+    assert alvo.evidencia[1].trecho == autorizacao
+    assert conferir(texto, recorte, []).localizacao["e2"] == ("recorte.contexto",)
+    assert [(p.tipo, p.ref) for p in alvo.cadeia_de_evidencias] == [
+        ("fato", "e1"),
+        ("fato", "e2"),
+        ("inferencia", "e2"),
+    ]
+
+
+@pytest.mark.parametrize("veredito", ["benign", "expected_admin"])
+def test_sinal_e_cabecalho_sem_fato_de_contexto_devolvem_para_revisao(veredito):
+    with pytest.raises(ParaRevisao, match="rebaixamento_sem_evidencia_de_contexto"):
+        montar_revisado(veredito, "  ")
+
+
+def test_rebaixamento_com_campo_calculado_dispensa_contexto_humano():
+    _, texto = montar_revisado("benign", consultar=True)
+    alvo = validar_json(texto)
+    assert alvo.evidencia[1].origem == "c1"
+    assert alvo.evidencia[1].trecho == "requisicoes:2"
+
+
+def test_sem_rebaixamento_a_ancora_continua_suficiente():
+    for veredito, sinal in [("benign", False), ("suspicious", True)]:
+        _, texto = montar_revisado(veredito, sinal=sinal)
+        assert len(validar_json(texto).evidencia) == 1
+
+
+def test_rebaixamento_nao_corta_contexto_para_caber_na_cadeia():
+    with pytest.raises(ParaRevisao, match="cadeia_excede_seis_passos"):
+        montar_revisado("expected_admin", "\n".join(f"Condição {i}" for i in range(5)))
 
 
 def test_simulacao_integra_fontes_consultas_portao_e_tres_variantes(tmp_path):
